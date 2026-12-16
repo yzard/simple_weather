@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import math
+import os
 import re
 import threading
 import time
@@ -105,6 +106,21 @@ def wait_event(request: dict) -> dict:
         time.sleep(1)
 
 
+def base_path(base_url: str) -> str:
+    path = base_url.rstrip('/')
+    if not base_url.startswith('/') or '//' in base_url:
+        raise ValueError('BASE_URL must be an absolute path such as /weather')
+    if path and (
+        path.endswith(('/v1/events', '/health'))
+        or any(part in ('.', '..') or not re.fullmatch(r'[A-Za-z0-9._~-]+', part) for part in path[1:].split('/'))
+    ):
+        raise ValueError('Invalid BASE_URL path')
+    return path
+
+
+PREFIX = base_path(os.environ.get('BASE_URL', '/weather'))
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_: object) -> None:
         pass
@@ -119,13 +135,13 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_GET(self) -> None:
-        if self.path == '/weather/health':
+        if self.path in (PREFIX, PREFIX + '/', PREFIX + '/health'):
             self.reply(200, {'service': 'weather', 'version': 1})
         else:
             self.reply(404, {})
 
     def do_POST(self) -> None:
-        if self.path != '/weather/v1/events':
+        if self.path != PREFIX + '/v1/events':
             self.reply(404, {})
             return
         if not permitted(self.headers.get('Authorization', ''), ROOT / 'config.toml'):
