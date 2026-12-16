@@ -10,6 +10,8 @@ services:
       - ./private:/srv/private:ro
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    # The NAS proxy discovers internal ports through Docker metadata. No host binding.
+    expose: ["8787"]
     labels:
       caddy.0.domain: "${RELAY_DOMAIN:?}"
       caddy.0.paths: "${RELAY_PATH:-weather}:8787"
