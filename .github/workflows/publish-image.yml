@@ -27,7 +27,7 @@ jobs:
           python3 -B -m unittest discover -s tests -p 'test_*.py'
           docker build -f docker/relay.Dockerfile --label org.opencontainers.image.revision="$GITHUB_SHA" --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$IMAGE:$GITHUB_SHA" .
           docker run -d --read-only -p 127.0.0.1:8787:8787 --name weather-test "$IMAGE:$GITHUB_SHA"
-          curl --fail --retry 5 --retry-connrefused http://127.0.0.1:8787/weather/health
+          curl --fail --retry 6 --retry-delay 1 --retry-all-errors http://127.0.0.1:8787/weather/health
           test "$(curl -s -X POST -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/weather/v1/events)" = 403
           docker stop weather-test
       - name: Publish verified revision and latest

@@ -44,7 +44,11 @@ def permitted(header: str, path: Path) -> bool:
     if not re.fullmatch(r'Bearer [0-9a-f]{64}', header):
         return False
     digest = hashlib.sha256(header[7:].encode()).hexdigest()
-    return hmac.compare_digest(digest, tomllib.loads(path.read_text())['device_hash'])
+    try:
+        expected = tomllib.loads(path.read_text())['device_hash']
+    except (OSError, ValueError, KeyError):
+        return False
+    return isinstance(expected, str) and hmac.compare_digest(digest, expected)
 
 
 def refresh(feed: Feed, point: tuple[float, float], weather: bool, rain: bool) -> None:
@@ -79,6 +83,8 @@ def test_signal(point: tuple[float, float], path: Path) -> str:
 
 def wait_event(request: dict) -> dict:
     point = coordinates(request)
+    if request.get('rain') is False and request.get('weather') is False:
+        return {'paired': True}
     with LOCK:
         if len(FEEDS) >= 64 and point not in FEEDS:
             del FEEDS[next(iter(FEEDS))]
