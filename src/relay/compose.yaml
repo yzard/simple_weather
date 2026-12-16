@@ -1,0 +1,21 @@
+services:
+  weather_relay:
+    image: ghcr.io/yzard/simple_weather:latest
+    restart: unless-stopped
+    read_only: true
+    user: "${RELAY_UID:?}:${RELAY_GID:?}"
+    volumes:
+      - ./private:/srv/private:ro
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 192m
+    pids_limit: 48
+    expose: ["8787"]
+    labels:
+      caddy.0.domain: "${RELAY_DOMAIN:?}"
+      caddy.0.paths: weather:8787
+    networks: [ingress]
+networks:
+  ingress:
+    external: true
+    name: "${RELAY_NETWORK:?}"
