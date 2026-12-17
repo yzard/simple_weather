@@ -63,3 +63,9 @@ Three rounds per build on the same 1248 × 1972 screen with power saving enabled
 The faster second-round P95 did not translate into a lower overall jank rate. The difference between rounds is larger than the difference between builds. Treat this as a device observation, not evidence of a speedup.
 
 同一台 Fold 8 保持省电模式，固定北京和摄氏度，每个版本各测三轮。采用实时天气，未锁定预报快照。新版第二轮 P95 帧耗时有所下降，但三轮合计卡顿率略高，尚未验证实机流畅度提升。
+
+### Android 15 emulator · fixed forecast
+
+A separate check used the same Shanghai cache on both builds, networking off, host GPU rendering, system animations disabled and one warm-up swipe pair. At 768 × 1664 px the vertical gestures ran between y = 1300 and y = 350 at x = 500. Three rounds recorded 38/786 (4.83%) on 1.8.6 and 42/778 (5.40%) on 1.8.7. Both builds had a 17 ms P95 in each round. Emulator results should be compared within this setup only.
+
+模拟器复用同一份上海缓存，关闭网络和系统动画，预热后测三轮。两版各轮 P95 均为 17 毫秒。此结果仅适用于该模拟器配置。
