@@ -1,0 +1,185 @@
+package weather.sky
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import java.time.*
+
+@Composable
+internal fun FloatingAction(label: String, action: () -> Unit, content: @Composable () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val down by source.collectIsPressedAsState()
+    val highlight by
+        animateFloatAsState(if (down) 1f else 0f, tween(if (down) 70 else 230), label = "按钮高光")
+    Box(
+        Modifier.size(48.dp)
+            .semantics {
+                contentDescription = label
+                role = Role.Button
+            }
+            .clickable(source, null, onClick = action),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(43.dp)
+                .graphicsLayer {
+                    scaleX = 1f + highlight * .16f
+                    scaleY = scaleX
+                }
+                .drawWithCache {
+                    val radius = size.minDimension / 2f
+                    val halo =
+                        Brush.radialGradient(
+                            0f to Color.Transparent,
+                            .76f to Color.Transparent,
+                            .84f to Color(0x2808111f),
+                            1f to Color.Transparent,
+                            center = size.center + Offset(0f, 1.5.dp.toPx()),
+                            radius = radius + 4.dp.toPx(),
+                        )
+                    onDrawBehind {
+                        drawCircle(halo, radius + 4.dp.toPx(), center + Offset(0f, 1.5.dp.toPx()))
+                    }
+                }
+                .glass()
+                .background(Color.White.copy(.68f * highlight)),
+            contentAlignment = Alignment.Center,
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+internal fun ListGlyph() {
+    Canvas(Modifier.size(21.dp)) {
+        for (i in 0..2) {
+            val y = size.height * (.23f + i * .27f)
+            drawCircle(Color.White, 1.4.dp.toPx(), Offset(size.width * .10f, y))
+            drawLine(
+                Color.White,
+                Offset(size.width * .30f, y),
+                Offset(size.width * .94f, y),
+                1.65.dp.toPx(),
+                StrokeCap.Round,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun LocationTile(
+    city: City,
+    forecast: Forecast?,
+    f: Boolean,
+    choose: () -> Unit,
+    tools: @Composable RowScope.() -> Unit,
+) {
+    val daylight = forecast?.daylight != false
+    val preview =
+        when (forecast?.code) {
+            0,
+            1 -> if (daylight) R.drawable.city_blue else R.drawable.city_stars
+            2 -> if (daylight) R.drawable.city_cumulus else R.drawable.city_nightcloud
+            3,
+            45,
+            48 -> R.drawable.city_overcast
+            in 71..77,
+            85,
+            86 -> R.drawable.city_snow
+            in 95..99 -> R.drawable.city_thunder
+            else -> R.drawable.city_rain
+        }
+    val now by
+        produceState(Instant.now(), city) {
+            while (true) {
+                value = Instant.now()
+                kotlinx.coroutines.delay(30000)
+            }
+        }
+    Box(
+        Modifier.fillMaxWidth()
+            .padding(bottom = 11.dp)
+            .clip(RoundedCornerShape(17.dp))
+            .background(Color(0xff354962))
+            .clickable(onClick = choose)
+    ) {
+        if (forecast != null) {
+            Image(
+                painterResource(preview),
+                null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+            Box(
+                Modifier.matchParentSize()
+                    .background(
+                        if (!daylight && forecast.code > 2) Color(0xcc0e1421) else Color(0x35051526)
+                    )
+            )
+        }
+        Column(
+            Modifier.fillMaxWidth()
+                .heightIn(min = 97.dp)
+                .padding(horizontal = 14.dp, vertical = 9.dp)
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        district(city),
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 26.sp,
+                        maxLines = 1,
+                    )
+                    Text(
+                        if (city.local) LOCAL
+                        else
+                            forecast?.let { clock(now.atZone(it.zone).toLocalDateTime()) } ?: "–:–",
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
+                if (forecast != null)
+                    Text(
+                        temperature(forecast.temp, f),
+                        fontSize = 40.sp,
+                        lineHeight = 44.sp,
+                        fontWeight = FontWeight.Light,
+                    )
+                else PlaceholderBar(48.dp, 30.dp)
+                tools()
+            }
+            Spacer(Modifier.height(13.dp))
+            if (forecast != null) {
+                val today = forecast.days.first()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        forecast.currentCondition(),
+                        Modifier.weight(1f),
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                    )
+                    Text(
+                        "最高 ${temperature(today.high,f)}  最低 ${temperature(today.low,f)}",
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
+            }
+        }
+    }
+}

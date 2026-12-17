@@ -1,0 +1,15 @@
+build/
+.gradle/
+local.properties
+.idea/
+*.jks
+.kotlin/
+*.keystore
+*.apk
+.DS_Store
+.env
+__pycache__/
+/private/
+/docs/TESTING.md
+
+/src/relay/private/

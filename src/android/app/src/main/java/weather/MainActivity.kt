@@ -1,0 +1,949 @@
+package weather.sky
+
+import android.content.*
+import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.*
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.window.layout.*
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.*
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) {
+            val pages = orderedPages(saved())
+            val target =
+                pages.firstOrNull { it.toString() == intent.getStringExtra("alert") }
+                    ?: pages.firstOrNull { it.local && store().getBoolean("follow", true) }
+            val edit = store().edit().putString("cities", pages.joinToString("\n"))
+            if (target != null) edit.putString("selected", target.toString())
+            edit.apply()
+        }
+        choices.keys.forEach { units[it] = store().getInt("units:" + it.name, 0) }
+        enableEdgeToEdge(statusBarStyle = androidx.activity.SystemBarStyle.dark(0))
+        if (useCloud()) updateWatch()
+        val layouts = WindowInfoTracker.getOrCreate(this).windowLayoutInfo(this)
+        setContent {
+            val layout by layouts.collectAsState(null)
+            val hinge =
+                layout?.displayFeatures?.filterIsInstance<FoldingFeature>()?.firstOrNull {
+                    it.isSeparating
+                }
+            MaterialTheme(
+                colorScheme =
+                    darkColorScheme(primary = Color(0xff92caff), surface = Color(0xff182b41))
+            ) {
+                CompositionLocalProvider(LocalContentColor provides Color.White) { Weather(hinge) }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Weather(hinge: FoldingFeature?) {
+    val context = LocalContext.current
+    val prefs = context.store()
+    var cities by remember { mutableStateOf(context.saved()) }
+    var mode by remember {
+        mutableIntStateOf(
+            prefs.getInt(
+                "temperature.mode",
+                if (prefs.contains("f")) {
+                    if (prefs.getBoolean("f", false)) 1 else 0
+                } else 2,
+            )
+        )
+    }
+    val f = if (mode == 2) systemFahrenheit() else mode == 1
+    val pager =
+        rememberPagerState(cities.indexOf(context.selected()).coerceAtLeast(0)) { cities.size }
+    val place = cities[pager.currentPage.coerceIn(cities.indices)]
+    val scope = rememberCoroutineScope()
+    val forecasts = remember { mutableStateMapOf<String, Forecast>() }
+    var previewEffects by rememberSaveable { mutableStateOf(false) }
+    var list by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var details by remember { mutableStateOf<Day?>(null) }
+    var mapPlace by remember { mutableStateOf<City?>(null) }
+    var reload by remember { mutableIntStateOf(0) }
+    var resumed by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        resumed = true
+        reload++
+        val clockChanges =
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    reload++
+                }
+            }
+        val filter =
+            IntentFilter(Intent.ACTION_TIME_CHANGED).apply {
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                addAction(Intent.ACTION_SCREEN_ON)
+            }
+        context.registerReceiver(clockChanges, filter)
+        onPauseOrDispose {
+            resumed = false
+            context.unregisterReceiver(clockChanges)
+        }
+    }
+    LaunchedEffect(resumed, reload) {
+        if (resumed) withContext(Dispatchers.IO) { context.refreshWidgetCities(place) }
+    }
+    LaunchedEffect(place, cities, list, resumed) {
+        if (!resumed) return@LaunchedEffect
+        val visibleCities = if (list) cities else listOf(place)
+        val missing = visibleCities.filterNot { forecasts.containsKey(it.key) }
+        loadLocations(missing, context::cache) { key, cached -> forecasts.showCached(key, cached) }
+    }
+    val current = forecasts[place.key]
+    val localPage = cities.firstOrNull { it.local }
+    if (localPage != null) district(localPage)
+    LaunchedEffect(pager.settledPage, cities, f) {
+        val selected = cities.getOrNull(pager.settledPage) ?: return@LaunchedEffect
+        prefs.edit().putString("selected", selected.toString()).putBoolean("f", f).apply()
+        withContext(Dispatchers.IO) { context.redrawWidgets() }
+    }
+    fun choose(city: City) {
+        if (city !in cities) {
+            cities = orderedPages(cities + city)
+            prefs.edit().putString("cities", cities.joinToString("\n")).apply()
+        }
+        list = false
+        query = ""
+        scope.launch { pager.scrollToPage(cities.indexOf(city)) }
+    }
+    ReadLinkedCities { incoming ->
+        val next = (cities + incoming).distinct()
+        if (cities != next) {
+            cities = next
+            prefs.edit().putString("cities", cities.joinToString("\n")).apply()
+        }
+    }
+    if (context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_WATCH)) {
+        LaunchedEffect(place, resumed, reload) {
+            if (!resumed) return@LaunchedEffect
+            while (isActive) {
+                val fresh =
+                    withContext(Dispatchers.IO) {
+                        runCatching { context.refresh(place) }.getOrNull() ?: context.cache(place)
+                    }
+                if (fresh != null) forecasts[place.key] = fresh
+                delay(if (fresh == null) 60000 else 900000)
+            }
+        }
+        CompactForecast(place, current, f) {
+            choose(cities[(cities.indexOf(place) + 1) % cities.size])
+        }
+        return
+    }
+    var follow by remember { mutableStateOf(prefs.getBoolean("follow", true)) }
+    var locationStatus by remember { mutableStateOf("") }
+    var goLocal by rememberSaveable {
+        mutableStateOf(
+            cities.none { it.local } &&
+                (context as MainActivity).intent.getStringExtra("alert") == null
+        )
+    }
+    fun enableFollow(value: Boolean) {
+        follow = value
+        prefs.edit().putBoolean("follow", value).apply()
+        if (!value) goLocal = false
+    }
+    val requestFix =
+        rememberLocationRequest(
+            cities.firstOrNull { it.local },
+            follow,
+            { city ->
+                val previous = cities.firstOrNull { it.local }
+                val keep = cities.getOrNull(pager.currentPage)
+                val next = orderedPages(cities + city)
+                context.saveLocation(next, previous, city)
+                cities = next
+                if (previous != null && next.none { it.key == previous.key })
+                    forecasts.remove(previous.key)
+                val target =
+                    if (goLocal || keep == null || keep.local) 0
+                    else next.indexOf(keep).coerceAtLeast(0)
+                goLocal = false
+                scope.launch { pager.scrollToPage(target) }
+            },
+            ::enableFollow,
+            { locationStatus = it },
+        )
+    LaunchedEffect(pager.isScrollInProgress) { if (pager.isScrollInProgress) goLocal = false }
+    fun locate() {
+        val local = cities.firstOrNull { it.local }
+        goLocal = local == null
+        requestFix()
+        if (local != null) choose(local)
+    }
+    Box(Modifier.fillMaxSize().background(Color(0xff225892))) {
+        val skyCity =
+            cities.getOrNull(pager.settledPage)?.takeIf { forecasts[it.key] != null } ?: place
+        val settled = forecasts[skyCity.key] ?: current
+        val phase =
+            remember(settled?.displayTime, settled?.zone, skyCity) {
+                settled?.let { moonView(it.displayTime.atZone(it.zone), skyCity) }
+            }
+        if (settled != null) {
+            val transition =
+                Triple(
+                    settled.scene(),
+                    settled.daylight,
+                    settled.current.optInt("cloud_cover", 100) < 92,
+                )
+            Crossfade(transition, animationSpec = tween(680), label = "城市天空") { (scene, day, bright)
+                ->
+                SkyBackdrop(
+                    scene,
+                    day,
+                    !list && details == null && mapPlace == null && !previewEffects,
+                    bright,
+                    phase,
+                )
+            }
+        }
+        HorizontalPager(
+            pager,
+            key = { cities[it].toString() },
+            modifier = Modifier.fillMaxSize(),
+        ) { index ->
+            val city = cities[index]
+            val data = forecasts[city.key]
+            var error by remember { mutableStateOf(false) }
+            LaunchedEffect(city, reload, resumed) {
+                if (!resumed) return@LaunchedEffect
+                while (isActive) {
+                    val result = withContext(Dispatchers.IO) { context.refreshOrCached(city) }
+                    val forecast = result.forecast
+                    if (forecast != null) forecasts[city.key] = forecast
+                    error = result.offline || forecast == null || forecast.projected
+                    if (city == context.selected() || !result.offline)
+                        withContext(Dispatchers.IO) { context.redrawWidgets() }
+                    val now = java.time.Instant.now()
+                    val boundary = forecast?.nextSolarChange(now)
+                    val untilBoundary =
+                        boundary?.toEpochMilli()?.minus(now.toEpochMilli()) ?: Long.MAX_VALUE
+                    delay(minOf(if (error) 60000L else 900000L, untilBoundary.coerceAtLeast(1000L)))
+                }
+            }
+            if (data == null) ForecastPlaceholder(city, f, hinge, error) { reload++ }
+            else
+                Dashboard(
+                    city,
+                    data,
+                    f,
+                    hinge,
+                    error,
+                    mapPlace == city,
+                    { mapPlace = if (it) city else null },
+                    { reload++ },
+                    { details = it },
+                    { city ->
+                        goLocal = false
+                        choose(city)
+                    },
+                )
+        }
+        Row(
+            Modifier.align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x48243347))))
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            FloatingAction("天气地图", { mapPlace = place }) {
+                Canvas(Modifier.size(23.dp)) {
+                    val path =
+                        Path().apply {
+                            moveTo(1.dp.toPx(), 4.dp.toPx())
+                            for ((x, y) in
+                                listOf(
+                                    8 to 1,
+                                    15 to 4,
+                                    22 to 1,
+                                    22 to 19,
+                                    15 to 22,
+                                    8 to 19,
+                                    1 to 22,
+                                )) lineTo(x.dp.toPx(), y.dp.toPx())
+                            close()
+                        }
+                    drawPath(
+                        path,
+                        Color.White,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx()),
+                    )
+                    for (x in listOf(8, 15)) drawLine(
+                        Color.White,
+                        androidx.compose.ui.geometry.Offset(
+                            x.dp.toPx(),
+                            (if (x == 8) 1 else 4).dp.toPx(),
+                        ),
+                        androidx.compose.ui.geometry.Offset(
+                            x.dp.toPx(),
+                            (if (x == 8) 19 else 22).dp.toPx(),
+                        ),
+                        1.5.dp.toPx(),
+                    )
+                }
+            }
+            Row(
+                Modifier.widthIn(max = 152.dp)
+                    .height(43.dp)
+                    .glass()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                cities.forEachIndexed { index, city ->
+                    val active = index == pager.currentPage
+                    val tint = Color.White.copy(alpha = if (active) 1f else .4f)
+                    Box(
+                        Modifier.size(16.dp)
+                            .semantics {
+                                contentDescription = city.name
+                                selected = active
+                            }
+                            .clickable { scope.launch { pager.animateScrollToPage(index) } },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (city.local) {
+                            val arrow = remember { locationArrowPath().asComposePath() }
+                            Canvas(Modifier.size(10.dp)) {
+                                scale(
+                                    size.width,
+                                    size.height,
+                                    pivot = androidx.compose.ui.geometry.Offset.Zero,
+                                ) {
+                                    drawPath(arrow, tint)
+                                }
+                            }
+                        } else {
+                            Box(Modifier.size(7.dp).background(tint, CircleShape))
+                        }
+                    }
+                }
+            }
+            FloatingAction("位置列表", { list = true }) { ListGlyph() }
+        }
+    }
+    LaunchedEffect(list, cities, resumed, reload) {
+        if (!list || !resumed) return@LaunchedEffect
+        loadLocations(cities, { context.refreshOrCached(it).forecast }) { key, forecast ->
+            if (forecast != null) forecasts[key] = forecast
+        }
+    }
+    if (previewEffects)
+        EffectsPreview {
+            previewEffects = false
+            list = true
+        }
+    AnimatedVisibility(
+        visible = list,
+        enter =
+            fadeIn(tween(180)) +
+                scaleIn(
+                    tween(300),
+                    initialScale = .87f,
+                    transformOrigin = TransformOrigin(.9f, .94f),
+                ),
+        exit = fadeOut(tween(180)) + scaleOut(tween(210), targetScale = .9f),
+    ) {
+        Box(
+            Modifier.fillMaxSize()
+                .background(Brush.verticalGradient(listOf(Color(0xff546d7b), Color(0xff172133))))
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            BackHandler {
+                list = false
+                query = ""
+            }
+            Locations(
+                cities,
+                forecasts,
+                query,
+                { query = it },
+                f,
+                mode,
+                {
+                    mode = it
+                    prefs.edit().putInt("temperature.mode", it).apply()
+                },
+                { city ->
+                    goLocal = false
+                    choose(city)
+                },
+                ::locate,
+                follow,
+                { on -> if (on) locate() else enableFollow(false) },
+                locationStatus,
+                {
+                    list = false
+                    previewEffects = true
+                },
+                { entries ->
+                    val next = orderedPages(entries)
+                    cities = next
+                    prefs.edit().putString("cities", next.joinToString("\n")).apply()
+                    scope.launch { pager.scrollToPage(next.indexOf(place).coerceAtLeast(0)) }
+                },
+                { city ->
+                    context.removeWatch(city)
+                    val next = cities - city
+                    cities = next
+                    prefs.edit().putString("cities", next.joinToString("\n")).apply()
+                    scope.launch { pager.scrollToPage(next.indexOf(place).coerceAtLeast(0)) }
+                },
+            )
+        }
+    }
+    details?.let { d ->
+        if (current != null)
+            ModalBottomSheet(
+                onDismissRequest = { details = null },
+                sheetState = rememberModalBottomSheetState(true),
+            ) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "${d.rise.monthValue}月${d.rise.dayOfMonth}日  ${condition(d.code)}",
+                        Modifier.padding(start = 22.dp),
+                        fontSize = 24.sp,
+                    )
+                    DetailChart(
+                        current.hours.filter { it.time.toLocalDate() == d.rise.toLocalDate() },
+                        f,
+                    )
+                    Text(
+                        (solarLabel(place, d.rise.toLocalDate().atStartOfDay(current.zone))
+                            ?: "日出 ${clock(d.rise)}     日落 ${clock(d.set)}") +
+                            "     降水概率 ${d.rain}%",
+                        Modifier.padding(22.dp),
+                    )
+                }
+            }
+    }
+}
+
+fun Modifier.glass() =
+    clip(CircleShape)
+        .background(Brush.verticalGradient(listOf(Color(0x858296a7), Color(0x77465b71))))
+        .border(
+            .65.dp,
+            Brush.verticalGradient(listOf(Color(0x94ffffff), Color(0x2affffff), Color(0x60ffffff))),
+            CircleShape,
+        )
+
+fun clock(time: java.time.LocalDateTime) = time.format(DateTimeFormatter.ofPattern("HH:mm"))
+
+@Composable
+fun Locations(
+    cities: List<City>,
+    data: Map<String, Forecast>,
+    query: String,
+    edit: (String) -> Unit,
+    f: Boolean,
+    mode: Int,
+    selectMode: (Int) -> Unit,
+    choose: (City) -> Unit,
+    locate: () -> Unit,
+    follow: Boolean,
+    toggle: (Boolean) -> Unit,
+    locationStatus: String,
+    effects: () -> Unit,
+    reorder: (List<City>) -> Unit,
+    delete: (City) -> Unit,
+) {
+    val context = LocalContext.current
+    var showUnits by rememberSaveable { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var tools by remember { mutableStateOf(false) }
+    if (showUnits) {
+        BackHandler { showUnits = false }
+        UnitPanel(mode, selectMode) { showUnits = false }
+        return
+    }
+    var preview by rememberSaveable { mutableStateOf<Gallery?>(null) }
+    preview?.let { page ->
+        val city = context.selected()
+        WidgetGallery(city, data[city.key], f, page) { preview = null }
+        return
+    }
+    var hits by remember { mutableStateOf(emptyList<Pair<City, String>>()) }
+    var status by remember { mutableStateOf("") }
+    LaunchedEffect(query) {
+        hits = emptyList()
+        status = ""
+        if (query.isNotBlank()) {
+            status = "正在搜索…"
+            delay(300)
+            try {
+                val q = query.trim()
+                val exact = coordinates(q)
+                val results =
+                    if (exact != null) listOf(exact to "经纬坐标")
+                    else {
+                        val matches =
+                            try {
+                                search(q)
+                            } catch (e: java.io.IOException) {
+                                emptyList()
+                            }
+                        if (matches.isNotEmpty()) matches
+                        else withContext(Dispatchers.IO) { address(context, q) }
+                    }
+                ensureActive()
+                hits = results
+                status = if (hits.isEmpty()) "未找到城市" else ""
+            } catch (e: java.io.IOException) {
+                status = "搜索失败，请检查网络"
+            } catch (e: org.json.JSONException) {
+                status = "搜索服务暂不可用"
+            }
+        }
+    }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var showCloud by rememberSaveable { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    val speech =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result
+            ->
+            if (result.resultCode == android.app.Activity.RESULT_OK) {
+                result.data
+                    ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                    ?.firstOrNull()
+                    ?.let {
+                        searching = true
+                        edit(it)
+                    }
+            }
+        }
+    val focus = LocalFocusManager.current
+    val scroll = rememberScrollState()
+    val collapsed by remember { derivedStateOf { scroll.value > 70 } }
+    fun cancelSearch() {
+        focus.clearFocus()
+        edit("")
+        searching = false
+    }
+    BackHandler(searching || editing || showCloud) {
+        if (searching) cancelSearch()
+        else {
+            editing = false
+            showCloud = false
+        }
+    }
+    Box(Modifier.fillMaxSize().imePadding()) {
+        Column(Modifier.fillMaxSize()) {
+            if (!searching)
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (collapsed) Spacer(Modifier.width(48.dp))
+                    Text(
+                        if (showCloud) "通知" else "天气",
+                        Modifier.weight(1f),
+                        fontSize = if (collapsed) 17.sp else 31.sp,
+                        textAlign =
+                            if (collapsed) androidx.compose.ui.text.style.TextAlign.Center
+                            else androidx.compose.ui.text.style.TextAlign.Start,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (editing || showCloud)
+                        TextButton({
+                            editing = false
+                            showCloud = false
+                        }) {
+                            Text("完成", color = Color.White)
+                        }
+                    else
+                        Box {
+                            IconButton(
+                                {
+                                    tools = false
+                                    menu = true
+                                },
+                                Modifier.size(40.dp).glass(),
+                            ) {
+                                Icon(Icons.Default.MoreVert, "更多", Modifier.rotate(90f))
+                            }
+                            DropdownMenu(
+                                menu,
+                                { menu = false },
+                                shape = RoundedCornerShape(22.dp),
+                                containerColor = Color(0xf0435264),
+                            ) {
+                                if (!tools) {
+                                    DropdownMenuItem(
+                                        text = { Text("编辑列表") },
+                                        onClick = {
+                                            menu = false
+                                            editing = true
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("通知") },
+                                        onClick = {
+                                            menu = false
+                                            showCloud = true
+                                        },
+                                    )
+                                    HorizontalDividerLine()
+                                    DropdownMenuItem(
+                                        text = { Text("摄氏度" + if (mode == 0) " ✓" else "") },
+                                        onClick = {
+                                            selectMode(0)
+                                            menu = false
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("华氏度" + if (mode == 1) " ✓" else "") },
+                                        onClick = {
+                                            selectMode(1)
+                                            menu = false
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("单位") },
+                                        onClick = {
+                                            menu = false
+                                            showUnits = true
+                                        },
+                                    )
+                                    HorizontalDividerLine()
+                                    DropdownMenuItem(
+                                        text = { Text("预览与测试  ›") },
+                                        onClick = { tools = true },
+                                    )
+                                } else {
+                                    DropdownMenuItem(
+                                        text = { Text("‹  返回") },
+                                        onClick = { tools = false },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("天气效果预览") },
+                                        onClick = {
+                                            menu = false
+                                            effects()
+                                        },
+                                    )
+                                    Gallery.entries.forEach { page ->
+                                        DropdownMenuItem(
+                                            text = { Text(page.title) },
+                                            onClick = {
+                                                menu = false
+                                                preview = page
+                                            },
+                                        )
+                                    }
+                                    HorizontalDivider()
+                                    RainTestItems { menu = false }
+                                }
+                            }
+                        }
+                }
+            Column(
+                Modifier.fillMaxSize()
+                    .background(if (searching) Color(0xff0d1017) else Color.Transparent)
+                    .verticalScroll(scroll)
+                    .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 90.dp)
+            ) {
+                if (showCloud) {
+                    CloudSettings()
+                    cities.forEach { city ->
+                        Text(district(city), fontSize = 18.sp)
+                        RainSettings(city)
+                        LiveSettings(city, context.subscribed(city))
+                        HorizontalDividerLine()
+                    }
+                }
+                if (editing) {
+                    Row {
+                        TextButton(locate) { Text("使用我的位置") }
+                        TextButton({
+                            context.startActivity(
+                                Intent(
+                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    android.net.Uri.fromParts("package", context.packageName, null),
+                                )
+                            )
+                        }) {
+                            Text("定位权限与精度")
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("自动跟随我的位置")
+                            Text(
+                                if (follow) locationStatus.ifEmpty { "打开天气或点击组件时定位一次" }
+                                else "已暂停跟随",
+                                fontSize = 13.sp,
+                            )
+                        }
+                        Switch(follow, toggle)
+                    }
+                    PlaceTools(cities, edit, reorder)
+                }
+                if (status.isNotBlank()) Text(status, Modifier.padding(12.dp))
+                hits.forEach { (city, region) ->
+                    TextButton(onClick = { choose(city) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("${city.name}   $region", Modifier.weight(1f))
+                    }
+                }
+                if (!showCloud && query.isBlank()) {
+                    if (searching)
+                        Text("已存位置", Modifier.padding(10.dp), color = Color.White.copy(.7f))
+                    cities.forEach { city ->
+                        if (searching)
+                            TextButton({ choose(city) }, Modifier.fillMaxWidth()) {
+                                Text(district(city), Modifier.weight(1f), color = Color.White)
+                            }
+                        else
+                            LocationTile(city, data[city.key], f, { choose(city) }) {
+                                if (editing) {
+                                    if (!city.local && cities.firstOrNull { !it.local } != city)
+                                        TextButton({ reorder(listOf(city) + (cities - city)) }) {
+                                            Text("置顶", color = Color.White)
+                                        }
+                                    if (cities.size > 1 && (!city.local || !follow))
+                                        IconButton({ delete(city) }) {
+                                            Icon(Icons.Default.Delete, "删除${city.name}")
+                                        }
+                                }
+                            }
+                    }
+                }
+            }
+        }
+        if (!showCloud && !editing)
+            Row(
+                Modifier.align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextField(
+                    query,
+                    edit,
+                    Modifier.weight(1f).onFocusChanged { if (it.isFocused) searching = true },
+                    singleLine = true,
+                    placeholder = { Text("搜索城市、地址或经纬度", fontSize = 14.sp) },
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = {
+                                try {
+                                    speech.launch(
+                                        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                            .putExtra(
+                                                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                                            )
+                                    )
+                                } catch (e: ActivityNotFoundException) {
+                                    Toast.makeText(context, "设备未提供语音搜索", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        ) {
+                            Canvas(Modifier.size(20.dp).semantics { contentDescription = "语音搜索" }) {
+                                val stroke = 1.6.dp.toPx()
+                                drawLine(
+                                    Color.White,
+                                    center.copy(y = size.height * .2f),
+                                    center.copy(y = size.height * .52f),
+                                    size.width * .33f,
+                                    StrokeCap.Round,
+                                )
+                                drawArc(
+                                    Color.White,
+                                    0f,
+                                    180f,
+                                    false,
+                                    androidx.compose.ui.geometry.Offset(
+                                        size.width * .17f,
+                                        size.height * .15f,
+                                    ),
+                                    size * .66f,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(stroke),
+                                )
+                                drawLine(
+                                    Color.White,
+                                    center.copy(y = size.height * .81f),
+                                    center.copy(y = size.height * .97f),
+                                    stroke,
+                                    StrokeCap.Round,
+                                )
+                            }
+                        }
+                    },
+                    shape = CircleShape,
+                    colors =
+                        TextFieldDefaults.colors(
+                            focusedContainerColor = Color(0xee292e37),
+                            unfocusedContainerColor = Color(0xe3344659),
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                        ),
+                )
+                if (searching) {
+                    Spacer(Modifier.width(8.dp))
+                    FloatingAction("关闭搜索", { cancelSearch() }) { Icon(Icons.Default.Close, null) }
+                }
+            }
+    }
+}
+
+private enum class Gallery(val title: String) {
+    Widgets("桌面小组件"),
+    Rain("小组件降水预览"),
+    Watch("手表预览"),
+}
+
+@Composable
+private fun WidgetGallery(
+    place: City,
+    data: Forecast?,
+    f: Boolean,
+    page: Gallery,
+    back: () -> Unit,
+) {
+    val context = LocalContext.current
+    val manager = context.getSystemService(android.appwidget.AppWidgetManager::class.java)
+    BackHandler(onBack = back)
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(page.title, Modifier.weight(1f), fontSize = 24.sp)
+            TextButton(onClick = back) { Text("返回") }
+        }
+        var style by remember {
+            mutableIntStateOf(
+                if (page == Gallery.Widgets) context.store().getInt("style:0", 0) else 0
+            )
+        }
+        var previewCity by remember { mutableStateOf(context.widgetPlace(0)) }
+        val simulate = page == Gallery.Rain
+        if (page == Gallery.Widgets) WidgetSettings(style, { style = it }) { previewCity = it }
+
+        val snapshot =
+            remember(previewCity, data) {
+                if (previewCity == place) data else context.cache(previewCity)
+            }
+        val widgetTitle = district(previewCity)
+
+        val previewRain =
+            remember(snapshot, previewCity, simulate, style, units[Metric.Amount]) {
+                if (simulate && style == 0 && snapshot != null) {
+                    val rates =
+                        List(60) { minute ->
+                            if (minute in 7..44) 3.8 * kotlin.math.sin((minute - 6) * Math.PI / 39)
+                            else 0.0
+                        }
+                    widgetPrecipitation(
+                        Outlook(java.time.Instant.now().epochSecond, rates, true),
+                        snapshot.zone,
+                        units[Metric.Amount] == 1,
+                        0,
+                    )
+                } else context.widgetRain(previewCity, snapshot)
+            }
+        if (page == Gallery.Watch) {
+            Box(Modifier.size(215.dp).clip(CircleShape)) {
+                CompactForecast(previewCity, snapshot, f) {
+                    val all = context.saved()
+                    previewCity = all[(all.indexOf(previewCity) + 1) % all.size]
+                }
+            }
+            return@Column
+        }
+        if (simulate && snapshot == null) {
+            Text("当前城市尚无天气数据")
+            return@Column
+        }
+        Text(
+            if (simulate && style == 0) "仅预览模拟降水，桌面始终显示实况" else "保存设置后，轻触预览添加到桌面",
+            color = Color.White.copy(.7f),
+        )
+        if (simulate && previewRain != null && snapshot != null) {
+            Spacer(Modifier.height(12.dp))
+            ForecastSurface(14.dp, 11.dp) {
+                Text("应用内 · 下一小时降水", fontSize = 13.sp)
+                MinuteChart(previewRain.outlook, snapshot.snowSoon(), false)
+            }
+        }
+        listOf(
+                Triple(Small::class.java, 158, 158),
+                Triple(Medium::class.java, 338, 158),
+                Triple(Large::class.java, 338, 338),
+            )
+            .forEach { (provider, w, h) ->
+                val name = if (w == 158) "2 × 2" else if (h == 158) "2 × 4" else "4 × 4"
+                Text(name, Modifier.padding(12.dp))
+                Canvas(
+                    Modifier.width(w.dp).aspectRatio(w.toFloat() / h).clickable(
+                        enabled = !simulate
+                    ) {
+                        if (
+                            !manager.isRequestPinAppWidgetSupported ||
+                                !manager.requestPinAppWidget(
+                                    ComponentName(context, provider),
+                                    null,
+                                    null,
+                                )
+                        )
+                            Toast.makeText(context, "请长按桌面，从小组件列表添加天气", Toast.LENGTH_LONG).show()
+                    }
+                ) {
+                    val native = drawContext.canvas.nativeCanvas
+                    native.save()
+                    native.scale(size.width / w, size.height / h)
+                    native.widget(
+                        w.toFloat(),
+                        h.toFloat(),
+                        previewCity,
+                        widgetTitle,
+                        snapshot,
+                        f,
+                        style,
+                        previewRain,
+                    )
+                    native.restore()
+                }
+            }
+        Spacer(Modifier.height(28.dp))
+    }
+}

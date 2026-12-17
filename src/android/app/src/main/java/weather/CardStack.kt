@@ -1,0 +1,183 @@
+package weather.sky
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.layout.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.*
+import kotlin.math.*
+
+private class Viewport(val scroll: ScrollState) {
+    var top by mutableFloatStateOf(0f)
+}
+
+private val LocalViewport = compositionLocalOf<Viewport?> { null }
+
+@Composable
+internal fun CardStack(
+    scroll: ScrollState,
+    modifier: Modifier,
+    padding: PaddingValues,
+    content: @Composable () -> Unit,
+) {
+    val viewport = remember(scroll) { Viewport(scroll) }
+    CompositionLocalProvider(LocalViewport provides viewport) {
+        Box(modifier) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .onGloballyPositioned { viewport.top = it.positionInRoot().y }
+                    .verticalScroll(scroll)
+                    .padding(padding)
+            ) {
+                content()
+            }
+        }
+    }
+}
+
+// Keep the original layout height and scroll range. The next card pushes the last
+// line away, so reversing a drag always restores the same pixels at the same offset.
+internal data class CardFold(val cut: Float, val opacity: Float, val progress: Float)
+
+private val expanded = CardFold(0f, 1f, 0f)
+
+internal fun cardFold(top: Float, height: Float, title: Float): CardFold {
+    if (top >= 0f && height > 0f) return expanded
+    val hidden = (-top).coerceAtLeast(0f)
+    val row = title.coerceIn(1f, height.coerceAtLeast(1f))
+    val cut = min(hidden, height.coerceAtLeast(0f))
+    return CardFold(
+        cut,
+        ((height - hidden) / row).coerceIn(0f, 1f),
+        (hidden / (row * .45f)).coerceIn(0f, 1f),
+    )
+}
+
+internal fun cardRadius(radius: Float, height: Float, cut: Float) =
+    min(radius, (height - cut).coerceAtLeast(0f) / 2f)
+
+private data class FoldShape(val cut: Float) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val radius = cardRadius(with(density) { 16.dp.toPx() }, size.height, cut)
+        return Outline.Rounded(
+            RoundRect(Rect(0f, cut, size.width, size.height), CornerRadius(radius))
+        )
+    }
+}
+
+private val fullCard = FoldShape(0f)
+
+@Composable
+internal fun FoldingSurface(
+    horizontal: Dp,
+    vertical: Dp,
+    pinHeader: Boolean,
+    heading: String?,
+    controls: (@Composable () -> Unit)?,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val viewport = LocalViewport.current
+    val tint = LocalPanelColor.current
+    val row =
+        with(LocalDensity.current) {
+            if (controls != null) 45.dp.toPx()
+            else max(34.dp.toPx(), 16.sp.toPx() + vertical.toPx() * 2)
+        }
+    var origin by remember(viewport) { mutableFloatStateOf(Float.MAX_VALUE) }
+    var height by remember { mutableFloatStateOf(0f) }
+    val fold =
+        remember(viewport, row) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                if (viewport == null || height <= 0f) expanded
+                else cardFold(origin - viewport.top - viewport.scroll.value, height, row)
+            }
+        }
+    Box(Modifier.padding(bottom = 9.dp)) {
+        Box(
+            Modifier.fillMaxWidth()
+                .onGloballyPositioned {
+                    if (viewport != null) {
+                        origin = it.positionInRoot().y + viewport.scroll.value
+                        height = it.size.height.toFloat()
+                    }
+                }
+                .graphicsLayer {
+                    val state = fold.value
+                    alpha = state.opacity
+                    clip = true
+                    shape =
+                        if (state.cut > 0f && state.opacity > 0f) FoldShape(state.cut) else fullCard
+                }
+                .background(tint)
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .drawWithContent {
+                        val state = fold.value
+                        if (!pinHeader || state.cut <= 0f) {
+                            drawContent()
+                        } else {
+                            val edge = state.cut + row
+                            if (heading == null) {
+                                // Keep the original icon, typography and label for titled cards.
+                                clipRect(top = state.cut, bottom = edge) {
+                                    translate(top = state.cut) {
+                                        this@drawWithContent.drawContent()
+                                    }
+                                }
+                            }
+                            clipRect(
+                                top =
+                                    if (heading == null) edge else state.cut + row * state.progress
+                            ) {
+                                this@drawWithContent.drawContent()
+                            }
+                        }
+                    }
+                    // Reuse one recorded layer for the pinned title and scrolling body.
+                    .graphicsLayer()
+                    .padding(horizontal = horizontal, vertical = vertical),
+                content = content,
+            )
+            if (heading != null) {
+                Row(
+                    Modifier.layout { measurable, constraints ->
+                            val title = measurable.measure(constraints)
+                            layout(title.width, title.height) {
+                                val state = fold.value
+                                if (state.progress > 0f && state.opacity > 0f) {
+                                    title.placeRelativeWithLayer(0, state.cut.roundToInt()) {
+                                        alpha = state.progress
+                                    }
+                                }
+                            }
+                        }
+                        .height(with(LocalDensity.current) { row.toDp() })
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        heading,
+                        Modifier.weight(1f),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        color = Color.White.copy(.65f),
+                    )
+                    controls?.invoke()
+                }
+            }
+        }
+    }
+}
