@@ -1,0 +1,29 @@
+# First forecast and the first vertical drag, including both foldable panes.
+Lweather/sky/MainActivity;
+Lweather/sky/CardStackKt;
+Lweather/sky/WeatherHeaderKt;
+Lweather/sky/ForecastPanelKt;
+Lweather/sky/DashboardKt;
+HSPLweather/sky/MainActivity;->onCreate(**)**
+HSPLweather/sky/MainActivityKt;->Weather**(**)**
+HSPLweather/sky/CardStackKt**->**(**)**
+HSPLweather/sky/CardFold;->**(**)**
+HSPLweather/sky/FoldShape;->**(**)**
+HSPLweather/sky/Viewport;->**(**)**
+HSPLweather/sky/WeatherHeaderKt**->**(**)**
+HSPLweather/sky/DashboardKt**->**(**)**
+HSPLweather/sky/ForecastPanelKt**->**(**)**
+HSPLweather/sky/FloatingControlsKt**->**(**)**
+
+# Pointer input, scrolling, nested scrolling and layer placement during a drag.
+HPLandroidx/compose/foundation/gestures/Drag**->**(**)**
+HPLandroidx/compose/foundation/gestures/Scroll**->**(**)**
+HPLandroidx/compose/foundation/gestures/DefaultScrollableState**->**(**)**
+HPLandroidx/compose/ui/input/pointer/PointerInputEventProcessor**->**(**)**
+HPLandroidx/compose/ui/input/pointer/SuspendingPointerInputModifierNodeImpl**->**(**)**
+HPLandroidx/compose/ui/input/nestedscroll/NestedScrollNode**->**(**)**
+HPLandroidx/compose/ui/node/NodeCoordinator**->**(**)**
+HPLandroidx/compose/ui/node/LayoutNodeLayoutDelegate**->**(**)**
+HPLandroidx/compose/ui/platform/GraphicsLayerOwnerLayer**->**(**)**
+HPLandroidx/compose/runtime/DerivedSnapshotState**->**(**)**
+HPLandroidx/compose/runtime/snapshots/SnapshotStateObserver**->**(**)**

@@ -24,10 +24,12 @@ Install Docker with Linux amd64 support and the Android platform tools. Run from
 
 ```sh
 ./build_android.sh
-adb -s YOUR_DEVICE_SERIAL install -r build/mobile/weather.apk
+./install_android.sh YOUR_DEVICE_SERIAL
 ```
 
-The script runs release unit tests, lint, assembly and signature verification. It signs locally with the Android debug key under `build/signing/`. Keep that key private and backed up for compatible updates. Set `WEATHER_TEST_SERIAL` to install and smoke-test a specific device during the build.
+The installer pairs the APK with its matching baseline profile on Android 9 and later. This lets Android precompile forecast and scrolling code at install time. Keep the APK and both profile directories from the same build together under `build/mobile/`. Android 8 uses the APK alone.
+
+The build script runs release unit tests, lint, assembly and signature verification. It signs locally with the Android debug key under `build/signing/`. Keep that key private and backed up for compatible updates. Set `WEATHER_TEST_SERIAL` to install and smoke-test a specific device during the build.
 
 ## Location and alerts
 

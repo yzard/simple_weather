@@ -44,22 +44,7 @@ internal fun SkyBackdrop(
             onPauseOrDispose { active = false }
         }
         val clip = scene.resource(day)
-        if (active && enabled)
-            key(clip) {
-                androidx.compose.ui.viewinterop.AndroidView(
-                    factory = { WeatherVideo(it, clip) },
-                    modifier =
-                        if (day && clip == R.raw.sky_blue)
-                            Modifier.fillMaxSize().graphicsLayer {
-                                transformOrigin = TransformOrigin(.86f, 1f)
-                                scaleX = 1.09f
-                                scaleY = scaleX
-                            }
-                        else Modifier.fillMaxSize(),
-                    onRelease = { it.release() },
-                    onReset = null,
-                )
-            }
+        if (active && enabled) key(clip) { SkyVideo(clip, day && clip == R.raw.sky_blue) }
         if (brightOvercast && day && scene == SkyScene.Cloudy)
             Box(
                 Modifier.fillMaxSize()

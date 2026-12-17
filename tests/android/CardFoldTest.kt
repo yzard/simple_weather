@@ -13,6 +13,15 @@ class CardFoldTest {
     }
 
     @Test
+    fun scrollingPastACardReusesItsHiddenStateAndReversesAtTheSameOffset() {
+        val card = CardGeometry(100f, 200f)
+        assertSame(card.fold(300f, 34f), card.fold(920f, 34f))
+        for (offset in listOf(95f, 100f, 220f, 299f, 300f, 330f, 299f, 100f)) {
+            assertEquals(cardFold(100f - offset, 200f, 34f), card.fold(offset, 34f))
+        }
+    }
+
+    @Test
     fun followsScrollAndLeavesTitleUntilNextCard() {
         assertEquals(CardFold(0f, 1f, 0f), cardFold(50f, 200f, 34f))
         assertEquals(CardFold(70f, 1f, 1f), cardFold(-70f, 200f, 34f))

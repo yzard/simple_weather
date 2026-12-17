@@ -13,8 +13,8 @@ android {
         applicationId = "weather.sky"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "1.8.7"
+        versionCode = 25
+        versionName = "1.8.9"
     }
     buildFeatures {
         compose = true

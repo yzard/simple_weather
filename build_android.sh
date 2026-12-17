@@ -30,13 +30,18 @@ docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
   chmod +x /tmp/aapt
   metadata=$(/tmp/aapt dump badging "$apk")
   if grep -q application-debuggable <<<"$metadata"; then exit 1; fi
+  # AGP 8.10 emits profiles for API 31+ and 28–30 in separate directories.
+  profiles=app/build/outputs/apk/release/baselineProfiles
+  mkdir -p /output/api31 /output/api28
+  cp "$profiles/0/app-release.dm" /output/api31/weather.dm
+  cp "$profiles/1/app-release.dm" /output/api28/weather.dm
   cp "$apk" /output/weather.apk
 '
 
 # Optional, explicit device smoke test. Never select a connected device implicitly.
 if [[ -n "${WEATHER_TEST_SERIAL:-}" ]]; then
   device=(adb -s "$WEATHER_TEST_SERIAL")
-  "${device[@]}" install --user 0 -r build/mobile/weather.apk
+  ./install_android.sh "$WEATHER_TEST_SERIAL"
   "${device[@]}" shell am start -W -S --user 0 -n weather.sky/.MainActivity
   sleep 6
   "${device[@]}" shell pidof weather.sky >/dev/null

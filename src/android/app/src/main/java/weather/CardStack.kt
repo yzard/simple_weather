@@ -76,6 +76,19 @@ private data class FoldShape(val cut: Float) : Shape {
     }
 }
 
+// Resolve geometry only when layout changes. Past the top, the same card stays
+// fully hidden for every subsequent scroll offset until the user reverses.
+internal class CardGeometry(val origin: Float, val height: Float) {
+    private val hidden = CardFold(height, 0f, 1f)
+
+    fun fold(scrollTop: Float, row: Float): CardFold {
+        val top = origin - scrollTop
+        if (top >= 0f) return expanded
+        if (top <= -height) return hidden
+        return cardFold(top, height, row)
+    }
+}
+
 private val fullCard = FoldShape(0f)
 
 @Composable
@@ -94,13 +107,12 @@ internal fun FoldingSurface(
             if (controls != null) 45.dp.toPx()
             else max(34.dp.toPx(), 16.sp.toPx() + vertical.toPx() * 2)
         }
-    var origin by remember(viewport) { mutableFloatStateOf(Float.MAX_VALUE) }
-    var height by remember { mutableFloatStateOf(0f) }
+    var geometry by remember(viewport) { mutableStateOf<CardGeometry?>(null) }
     val fold =
         remember(viewport, row) {
             derivedStateOf(structuralEqualityPolicy()) {
-                if (viewport == null || height <= 0f) expanded
-                else cardFold(origin - viewport.top - viewport.scroll.value, height, row)
+                if (viewport == null) expanded
+                else geometry?.fold(viewport.top + viewport.scroll.value, row) ?: expanded
             }
         }
     Box(Modifier.padding(bottom = 9.dp)) {
@@ -108,8 +120,15 @@ internal fun FoldingSurface(
             Modifier.fillMaxWidth()
                 .onGloballyPositioned {
                     if (viewport != null) {
-                        origin = it.positionInRoot().y + viewport.scroll.value
-                        height = it.size.height.toFloat()
+                        val origin = it.positionInRoot().y + viewport.scroll.value
+                        val height = it.size.height.toFloat()
+                        val previous = geometry
+                        if (
+                            previous == null ||
+                                previous.origin != origin ||
+                                previous.height != height
+                        )
+                            geometry = CardGeometry(origin, height)
                     }
                 }
                 .graphicsLayer {
@@ -121,32 +140,39 @@ internal fun FoldingSurface(
                 }
                 .background(tint)
         ) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .drawWithContent {
-                        val state = fold.value
-                        if (!pinHeader || state.cut <= 0f) {
-                            drawContent()
-                        } else {
-                            val edge = state.cut + row
-                            if (heading == null) {
-                                // Keep the original icon, typography and label for titled cards.
-                                clipRect(top = state.cut, bottom = edge) {
-                                    translate(top = state.cut) {
-                                        this@drawWithContent.drawContent()
+            // The daily forecast only clips its outer layer. It has no pinned title.
+            val pinnedContent =
+                if (!pinHeader) Modifier
+                else
+                    Modifier.drawWithContent {
+                            val state = fold.value
+                            if (state.cut <= 0f) {
+                                drawContent()
+                            } else {
+                                val edge = state.cut + row
+                                if (heading == null) {
+                                    // Keep the original icon, typography and label for titled
+                                    // cards.
+                                    clipRect(top = state.cut, bottom = edge) {
+                                        translate(top = state.cut) {
+                                            this@drawWithContent.drawContent()
+                                        }
                                     }
                                 }
-                            }
-                            clipRect(
-                                top =
-                                    if (heading == null) edge else state.cut + row * state.progress
-                            ) {
-                                this@drawWithContent.drawContent()
+                                clipRect(
+                                    top =
+                                        if (heading == null) edge
+                                        else state.cut + row * state.progress
+                                ) {
+                                    this@drawWithContent.drawContent()
+                                }
                             }
                         }
-                    }
-                    // Reuse one recorded layer for the pinned title and scrolling body.
-                    .graphicsLayer()
+                        // Reuse one recorded layer for the pinned title and scrolling body.
+                        .graphicsLayer()
+            Column(
+                Modifier.fillMaxWidth()
+                    .then(pinnedContent)
                     .padding(horizontal = horizontal, vertical = vertical),
                 content = content,
             )

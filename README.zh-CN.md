@@ -24,10 +24,12 @@
 
 ```sh
 ./build_android.sh
-adb -s YOUR_DEVICE_SERIAL install -r build/mobile/weather.apk
+./install_android.sh YOUR_DEVICE_SERIAL
 ```
 
-脚本依次执行单元测试、Lint、Release 打包和签名校验。默认使用本机 `build/signing/` 下的 Android 调试密钥，请私下备份以便覆盖升级。也可以在构建前设置 `WEATHER_TEST_SERIAL`，打包后自动安装到指定设备并检查启动状态。
+Android 9 及以上版本使用安装脚本时，会同时安装 APK 和对应的性能配置，让系统提前编译首页与滑动相关代码。请保留 `build/mobile/` 下同一次构建生成的 APK 和两个配置目录。Android 8 只安装 APK。
+
+构建脚本依次执行单元测试、Lint、Release 打包和签名校验。默认使用本机 `build/signing/` 下的 Android 调试密钥，请私下备份以便覆盖升级。也可以在构建前设置 `WEATHER_TEST_SERIAL`，打包后自动安装到指定设备并检查启动状态。
 
 ## 定位与通知
 
