@@ -3,11 +3,10 @@ package weather.sky
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.nestedscroll.*
@@ -112,10 +111,9 @@ internal fun ForecastFeed(
     Box(Modifier.fillMaxSize().nestedScroll(connection)) {
         CardStack(
             scroll,
-            Modifier.fillMaxSize()
-                .padding(top = viewportTop)
-                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                .graphicsLayer { translationY = pull },
+            Modifier.fillMaxSize().padding(top = viewportTop).clipToBounds().graphicsLayer {
+                translationY = pull
+            },
             PaddingValues(start = 18.dp, end = 18.dp, bottom = bottom),
         ) {
             Spacer(Modifier.height(firstCardSpace(headerBottom, viewportTop, minimum)))
@@ -141,6 +139,7 @@ internal fun ForecastFeed(
             Box(contentAlignment = Alignment.TopCenter) {
                 Column(
                     Modifier.graphicsLayer {
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
                         val progress = headerCollapse(distance, compact, place.local)
                         alpha = 1f - progress
                         translationY = -progress * 12.dp.toPx()
@@ -156,7 +155,10 @@ internal fun ForecastFeed(
                         letterSpacing = (-3).sp,
                     )
                     Column(
-                        Modifier.graphicsLayer { alpha = detailOpacity(distance) },
+                        Modifier.graphicsLayer {
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                            alpha = detailOpacity(distance)
+                        },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
@@ -176,6 +178,7 @@ internal fun ForecastFeed(
                 Text(
                     "$temp  |  $sky",
                     Modifier.graphicsLayer {
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
                         val progress = headerCollapse(distance, compact, place.local)
                         alpha = progress
                         translationY = (1f - progress) * 10.dp.toPx()

@@ -114,3 +114,53 @@ The new build improved typical first-swipe timings and reduced long gaps. The re
 在 Fold 8 上每轮重新启动应用进程，进入北京天气后等待 3 秒，直接测第一次上滑。新版的 P95 帧耗时和超过 16.667 毫秒的帧占比下降，P99 帧耗时及系统的动态超时率上升。两次测试中系统分配给每帧的时间不同。以上结果仅代表这四轮实测。
 
 Run `bash tests/android/check_install.sh` after the build to verify the packaged profiles and API selection. After running `./install_android.sh YOUR_DEVICE_SERIAL`, check `adb -s YOUR_DEVICE_SERIAL shell dumpsys package weather.sky` for the app's ART compilation status. The Fold reported `speed-profile` with reason `install-dm`. Installing the APK alone may produce a different result.
+
+### Investigating the 32.5% first-swipe result · Fold 8
+
+Replaying the saved per-frame records with `GpuCompleted >= FrameDeadline` reproduces the Android counts exactly. Both builds recorded a 16.67 ms frame interval and an 8.33 ms workload target. The effective deadline relative to IntendedVsync varied. The [Android HWUI tracker](https://github.com/aosp-mirror/platform_frameworks_base/blob/master/libs/hwui/JankTracker.cpp#L176-L211) adjusts deadlines for queued frames. The raw dumps do not establish which OEM scheduling decision caused each adjustment.
+
+| Recorded budget | 1.8.8 misses / frames | 1.8.9 misses / frames |
+| --- | ---: | ---: |
+| Under 10 ms | 21/23 | 83/116 |
+| At least 10 ms | 12/227 | 0/139 |
+| All | 33/250 | 83/255 |
+
+The proportion of frames with short deadlines rose from 9.2% to 45.5%. Miss rates within both groups went down. Most of the overall increase came from the third 1.8.9 run, which had 48 misses in 64 frames even though its slowest frame took 16.14 ms. The 64.81 ms outlier occurred in a different run.
+
+The only three 1.8.9 frames over 25 ms were consecutive in run one. The first took 57.10 ms from IssueDrawCommandsStart to SwapBuffers and finished at 64.81 ms. The next waited 38.36 ms from SyncQueued to IssueDrawCommandsStart and finished at 51.06 ms. The third began handling input 28.40 ms after IntendedVsync and finished at 38.39 ms. These timestamps locate the stall and its aftermath. They cannot identify the specific driver operation in the original run.
+
+For subsequent traces, join the FrameTimelineVsyncId values from the first app history to surface_frame_token in Perfetto's actual_frame_timeline_slice. Select the weather activity's VRI layer, excluding the splash and video layers. Compare [FrameTimeline presentation and queueing](https://perfetto.dev/docs/data-sources/frametimeline) separately from gfxinfo. Queued frames can increase touch latency even when presentation is regular. Keep raw system traces local.
+
+To recalculate app timing, capture a fresh short gesture after a gfxinfo reset and save one complete dump per trial. The history is bounded. The script reads the first history only, ignores flagged rows and uses nearest-rank percentiles. Do not combine files from different versions in one invocation.
+
+```sh
+adb -s YOUR_DEVICE_SERIAL shell dumpsys gfxinfo weather.sky framestats > build/swipe-1.txt
+python3 tests/android/scroll_report.py build/swipe-*.txt
+python3 -B -m unittest discover -s tests/android -p 'test_*.py'
+```
+
+两版的目标工作时间均为 8.33 毫秒。1.8.9 中实际截止时间不足 10 毫秒的帧占比从 9.2% 增至 45.5%。虽然两组各自的超时率均下降，总超时率反而上升。第三轮有 48 帧超时，最慢一帧仅 16.14 毫秒。另一次滑动中，渲染线程提交阶段停顿约 57 毫秒，随后两帧受到影响。原始记录无法确定当时具体是哪条驱动调用引起停顿。
+
+### Fold 8 follow-up · 1.9.0
+
+The dashboard now fades the header and cards without a separate alpha buffer, skips fully clipped card bodies and keeps clipping at the card corners. While either forecast column is moving, the dashboard holds back optional air, climate and map UI updates. Alert delivery is unchanged.
+
+Four first swipes per build used the same Beijing launch, three-second wait and 700 ms swipe on the 1248 × 1972 display with power saving on. Only the app process was restarted. Live forecasts and system caches could vary.
+
+| Without tracing | Android misses | P95 | P99 | Maximum | Over 25 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1.8.9 | 83/255 (32.55%) | 20.83 ms | 38.39 ms | 64.81 ms | 3 |
+| 1.9.0 | 83/259 (32.05%) | 20.95 ms | 25.63 ms | 31.39 ms | 5 |
+
+All five long frames occurred in the third 1.9.0 swipe. The new build missed 79/109 short deadlines and 4/150 longer ones. The smaller maximum is encouraging, but the sample does not demonstrate fewer stalls or a consistent improvement in the Android miss rate.
+
+Three additional Perfetto runs per build used the same gesture. Keep these results separate because tracing can affect timing.
+
+| With tracing | Android misses | Short budgets | Late Present | P95 | Maximum |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1.8.9 | 74/191 (38.74%) | 95 | 4/191 | 16.19 ms | 25.15 ms |
+| 1.9.0 | 36/195 (18.46%) | 36 | 4/195 | 22.15 ms | 32.26 ms |
+
+Within the sampled RenderThread windows, recorded `flush layers` slices fell from 32 to zero. The longest `vkAllocateMemory` slice fell from 8.50 to 1.99 ms. One new rendering slice still took 21.7 ms including 10.8 ms in Vulkan finish. On-time frames marked Buffer Stuffing remained frequent (175 and 186 respectively). The lower traced miss rate coincided with fewer short budgets. Late presentation counts were unchanged.
+
+四次无追踪首滑中，1.9.0 最慢帧降至 31.39 毫秒，超过 25 毫秒的帧从 3 帧增至 5 帧，系统超时帧数仍为 83。另做的三轮追踪中，两版各有 4 帧延迟显示。新版减少了合成图层的开销，但仍有渲染等待和缓冲排队，尚不能确认整体卡顿率已稳定下降。

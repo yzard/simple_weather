@@ -13,6 +13,13 @@ import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.*
 import kotlin.math.*
+import kotlinx.coroutines.flow.first
+
+// Network and decoding work continue during a drag. Only publishing optional
+// panels waits for the current gesture (including its fling) to finish.
+internal suspend fun awaitForecastIdle(scrolling: () -> Boolean) {
+    if (scrolling()) snapshotFlow(scrolling).first { !it }
+}
 
 private class Viewport(val scroll: ScrollState) {
     var top by mutableFloatStateOf(0f)
@@ -133,6 +140,9 @@ internal fun FoldingSurface(
                 }
                 .graphicsLayer {
                     val state = fold.value
+                    // Avoid allocating an offscreen texture the size of the entire
+                    // forecast when only the final title row is fading out.
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
                     alpha = state.opacity
                     clip = true
                     shape =
@@ -159,12 +169,10 @@ internal fun FoldingSurface(
                                         }
                                     }
                                 }
-                                clipRect(
-                                    top =
-                                        if (heading == null) edge
-                                        else state.cut + row * state.progress
-                                ) {
-                                    this@drawWithContent.drawContent()
+                                val bodyTop =
+                                    if (heading == null) edge else state.cut + row * state.progress
+                                if (bodyTop < size.height) {
+                                    clipRect(top = bodyTop) { this@drawWithContent.drawContent() }
                                 }
                             }
                         }
@@ -184,6 +192,7 @@ internal fun FoldingSurface(
                                 val state = fold.value
                                 if (state.progress > 0f && state.opacity > 0f) {
                                     title.placeRelativeWithLayer(0, state.cut.roundToInt()) {
+                                        compositingStrategy = CompositingStrategy.ModulateAlpha
                                         alpha = state.progress
                                     }
                                 }

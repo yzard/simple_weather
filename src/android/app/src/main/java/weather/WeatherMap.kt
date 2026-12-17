@@ -239,6 +239,7 @@ fun WeatherMap(
     full: Boolean,
     setMap: (Boolean) -> Unit,
     warnings: List<Signal>,
+    scrolling: () -> Boolean,
     choose: (City) -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -332,7 +333,7 @@ fun WeatherMap(
     LaunchedEffect(region, retry, factor) {
         delay(350)
         baseError = false
-        vectors =
+        val tiles =
             runCatching { vectorMap(cache, region.x, region.y, factor) }
                 .onFailure { failure ->
                     if (failure is CancellationException) throw failure
@@ -342,9 +343,13 @@ fun WeatherMap(
                     )
                 }
                 .getOrNull()
-        if (vectors == null) {
-            map = runCatching { baseMap(region, cache, factor) }.getOrNull()
-            baseError = map == null
+        if (!full) awaitForecastIdle(scrolling)
+        vectors = tiles
+        if (tiles == null) {
+            val fallback = runCatching { baseMap(region, cache, factor) }.getOrNull()
+            if (!full) awaitForecastIdle(scrolling)
+            map = fallback
+            baseError = fallback == null
         } else
             android.util.Log.i(
                 "WeatherMap",
@@ -356,16 +361,16 @@ fun WeatherMap(
         delay(450)
         val result =
             withContext(Dispatchers.IO) {
-                runCatching { region.load(layer.pollution, factor) }.getOrNull()
+                val rows = runCatching { region.load(layer.pollution, factor) }.getOrNull()
+                if (layer.pollution && data.chinaAir() && rows != null)
+                    for (i in 0 until rows.length()) {
+                        val current = rows.getJSONObject(i).getJSONObject("current")
+                        current.put("cn_aqi", chinaIndex(current, -1) ?: org.json.JSONObject.NULL)
+                    }
+                rows
             }
-        if (layer.pollution) {
-            if (data.chinaAir() && result != null)
-                for (i in 0 until result.length()) {
-                    val current = result.getJSONObject(i).getJSONObject("current")
-                    current.put("cn_aqi", chinaIndex(current, -1) ?: org.json.JSONObject.NULL)
-                }
-            pollution = result
-        } else weather = result
+        if (!full) awaitForecastIdle(scrolling)
+        if (layer.pollution) pollution = result else weather = result
         error = result == null
     }
     LaunchedEffect(playing, radar) {
@@ -408,7 +413,9 @@ fun WeatherMap(
         }
     val bitmap by
         produceState<Bitmap?>(null, samples, layer) {
-            value = samples?.let { withContext(Dispatchers.Default) { grid(it, layer) } }
+            val result = samples?.let { withContext(Dispatchers.Default) { grid(it, layer) } }
+            if (!full) awaitForecastIdle(scrolling)
+            value = result
         }
     val traces =
         remember(points, hour, layer, radar) {

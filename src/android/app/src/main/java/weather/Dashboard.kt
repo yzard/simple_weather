@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalDensity
@@ -36,9 +37,15 @@ fun Dashboard(
     select: (Day) -> Unit,
     choose: (City) -> Unit,
 ) {
+    val primary = rememberScrollState()
+    val secondary = rememberScrollState()
+    val scrolling =
+        remember(primary, secondary) {
+            { primary.isScrollInProgress || secondary.isScrollInProgress }
+        }
     var air by remember(place) { mutableStateOf<Pair<Int, Double>?>(null) }
     LaunchedEffect(place, data) {
-        air =
+        val result =
             withContext(Dispatchers.IO) {
                 runCatching {
                         val url =
@@ -49,6 +56,8 @@ fun Dashboard(
                     }
                     .getOrNull()
             }
+        awaitForecastIdle(scrolling)
+        air = result
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     var report by remember(place) { mutableStateOf<Bulletin?>(null) }
@@ -76,8 +85,6 @@ fun Dashboard(
     }
     val today = data.days.first()
     fun t(n: Int) = temperature(n, f)
-    val primary = rememberScrollState()
-    val secondary = rememberScrollState()
     var mode by remember(place) { mutableStateOf(ForecastMode.Conditions) }
     val airCard: @Composable () -> Unit = {
         air?.takeIf { it.first > 0 }
@@ -160,6 +167,7 @@ fun Dashboard(
                 fullMap,
                 setMap,
                 report?.signals.orEmpty(),
+                scrolling,
                 choose,
             )
     }
@@ -178,6 +186,7 @@ fun Dashboard(
                 fullMap,
                 setMap,
                 report?.signals.orEmpty(),
+                scrolling,
                 choose,
             )
         var solarDetails by remember(place) { mutableStateOf(false) }
@@ -187,8 +196,10 @@ fun Dashboard(
         var retry by remember(place) { mutableIntStateOf(0) }
         LaunchedEffect(place, retry) {
             climateError = false
-            climate = runCatching { loadClimate(context, place) }.getOrNull()
-            climateError = climate == null
+            val result = runCatching { loadClimate(context, place) }.getOrNull()
+            awaitForecastIdle(scrolling)
+            climate = result
+            climateError = result == null
         }
         val normal =
             remember(climate, data.displayTime) { climate?.on(data.displayTime.toLocalDate()) }
@@ -469,9 +480,7 @@ private fun ForecastFrame(
                     Spacer(Modifier.width(with(density) { bounds?.width()?.toDp() ?: 0.dp }))
                     CardStack(
                         secondary,
-                        Modifier.weight(1f)
-                            .padding(top = top + 10.dp)
-                            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)),
+                        Modifier.weight(1f).padding(top = top + 10.dp).clipToBounds(),
                         PaddingValues(0.dp, 0.dp, 16.dp, bottom),
                     ) {
                         lower(true)
