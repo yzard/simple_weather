@@ -66,6 +66,6 @@ The faster second-round P95 did not translate into a lower overall jank rate. Th
 
 ### Android 15 emulator · fixed forecast
 
-A separate check used the same Shanghai cache on both builds, networking off, host GPU rendering, system animations disabled and one warm-up swipe pair. At 768 × 1664 px the vertical gestures ran between y = 1300 and y = 350 at x = 500. Three rounds recorded 38/786 (4.83%) on 1.8.6 and 42/778 (5.40%) on 1.8.7. Both builds had a 17 ms P95 in each round. Emulator results should be compared within this setup only.
+A separate check used the same Shanghai cache on both builds, networking off, host GPU rendering, system animations disabled and one warm-up swipe pair. At 768 × 1664 px the vertical gestures ran between y = 1300 and y = 350 at x = 500. Three rounds recorded 38/786 (4.83%) on 1.8.6 and 42/778 (5.40%) on 1.8.7. P95 values were 17, 17 and 18 ms on 1.8.6 and 17, 17 and 17 ms on 1.8.7. Emulator results should be compared within this setup only.
 
-模拟器复用同一份上海缓存，关闭网络和系统动画，预热后测三轮。两版各轮 P95 均为 17 毫秒。此结果仅适用于该模拟器配置。
+模拟器复用同一份上海缓存，关闭网络和系统动画，预热后测三轮。两版三轮 P95 的中位数均为 17 毫秒，旧版第三轮为 18 毫秒。此结果仅适用于该模拟器配置。
