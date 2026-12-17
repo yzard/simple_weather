@@ -13,8 +13,8 @@ android {
         applicationId = "weather.sky"
         minSdk = 26
         targetSdk = 35
-        versionCode = 31
-        versionName = "1.10.2"
+        versionCode = 32
+        versionName = "1.10.3"
     }
     buildFeatures {
         compose = true
@@ -35,6 +35,7 @@ android {
     kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 }
 dependencies {
+    implementation("androidx.profileinstaller:profileinstaller:1.4.0")
     implementation("com.google.protobuf:protobuf-javalite:4.33.5")
     implementation("org.shredzone.commons:commons-suncalc:3.11")
     implementation("androidx.collection:collection:1.4.4")

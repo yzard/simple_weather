@@ -14,6 +14,7 @@ class Frame:
     missed: bool
     issue_to_swap_ns: int | None
     animation_ns: int | None
+    submission_ns: int | None
 
 
 def read_frames(path: Path) -> list[Frame]:
@@ -51,7 +52,11 @@ def read_frames(path: Path) -> list[Frame]:
             traversal = int(row['PerformTraversalsStart'])
             if intended <= start_ns <= traversal <= completed:
                 animation = traversal - start_ns
-        frames.append(Frame(deadline - intended, completed - intended, gpu >= deadline, issue_to_swap, animation))
+        submitted = int(row.get("CommandSubmissionCompleted") or 0)
+        submission_ns = submitted - intended if intended <= submitted <= completed else None
+        frames.append(
+            Frame(deadline - intended, completed - intended, gpu >= deadline, issue_to_swap, animation, submission_ns)
+        )
     if not frames:
         raise ValueError(f"{path}: no complete frames")
     return frames
@@ -68,6 +73,10 @@ def summary(frames: list[Frame]) -> str:
         render = f", issue-to-swap P95 {intervals[math.ceil(len(intervals)*0.95)-1]:.2f} ms ({len(intervals)} frames)"
     if animations:
         render += f", animation P95 {animations[math.ceil(len(animations)*0.95)-1]:.2f} ms ({len(animations)} frames)"
+    misses = [frame for frame in frames if frame.missed and frame.submission_ns is not None]
+    if misses:
+        late = sum(frame.submission_ns >= frame.budget_ns for frame in misses)
+        render += f", deadline reached by submission on {late}/{len(misses)} timed misses"
     return (
         f"{missed}/{len(frames)} ({100 * missed / len(frames):.2f}%) missed, "
         f"{sum(frame.missed for frame in short)}/{len(short)} with budgets under 10 ms, "

@@ -1,12 +1,76 @@
 """Run behind a private HTTPS proxy. Streams changes, never accepts push text."""
 import json
+import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
+from collections import deque
+from collections.abc import Callable
+from email.utils import parsedate_to_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
-def alerts(lat, lon):
+def retry_delay(header: str | None, now: float) -> float:
+    if not header:
+        return 60
+    try:
+        if header.isdecimal():
+            return max(1, int(header))
+        return max(1, parsedate_to_datetime(header).timestamp() - now)
+    except (ValueError, TypeError, OverflowError):
+        return 60
+
+
+class Upstream:
+    """Share only successful results, with one rolling limit and cooldown per service."""
+
+    def __init__(self, maximum: int, window: int, lifetime: int):
+        self.maximum = maximum
+        self.window = window
+        self.lifetime = lifetime
+        self.attempts: deque[float] = deque()
+        self.blocked_until = 0.0
+        self.lock = threading.Lock()
+        self.requests = [threading.Lock() for _ in range(16)]
+        self.cache: dict[tuple, tuple[float, object]] = {}
+
+    def read(self, key: tuple, fetch: Callable):
+        with self.requests[hash(key) % len(self.requests)]:
+            with self.lock:
+                now = time.monotonic()
+                saved = self.cache.get(key)
+                if saved and now < saved[0]:
+                    return saved[1]
+                while self.attempts and self.attempts[0] <= now - self.window:
+                    self.attempts.popleft()
+                if now < self.blocked_until or len(self.attempts) >= self.maximum:
+                    raise OSError("Upstream request deferred")
+                self.attempts.append(now)
+            try:
+                result = fetch()
+            except urllib.error.HTTPError as error:
+                if error.code in (429, 503):
+                    delay = retry_delay(error.headers.get("Retry-After") if error.headers else None, time.time())
+                    with self.lock:
+                        self.blocked_until = max(self.blocked_until, time.monotonic() + delay)
+                error.close()
+                raise
+            with self.lock:
+                if len(self.cache) >= 64 and key not in self.cache:
+                    del self.cache[next(iter(self.cache))]
+                self.cache[key] = (time.monotonic() + self.lifetime, result)
+            return result
+
+
+bulletins = Upstream(8, 1, 25)
+
+
+def alerts(lat: float, lon: float) -> list[str]:
+    return bulletins.read((lat, lon), lambda: fetch_alerts(lat, lon))
+
+
+def fetch_alerts(lat: float, lon: float) -> list[str]:
     query = urllib.parse.urlencode(dict(
         service="WFS", version="1.0.0", request="GetFeature",
         typeName="local_postgis:postgis_geojsons", outputFormat="application/json",

@@ -56,12 +56,12 @@ internal fun skyBounds(width: Int, height: Int, resource: Int, sunny: Boolean): 
 }
 
 @Composable
-internal fun SkyVideo(clip: Int, sunny: Boolean) {
+internal fun SkyVideo(clip: Int, sunny: Boolean, onOpaque: (Boolean) -> Unit) {
     // Android 14 supports fractional alpha on a below-window SurfaceView. Older
     // versions need TextureView to preserve the fade between weather scenes.
     if (Build.VERSION.SDK_INT >= 34) {
         AndroidView(
-            factory = { SkySurface(it, clip) },
+            factory = { SkySurface(it, clip, onOpaque) },
             modifier =
                 Modifier.fillMaxSize().layout { measurable, constraints ->
                     val width = constraints.maxWidth
@@ -90,7 +90,11 @@ internal fun SkyVideo(clip: Int, sunny: Boolean) {
     }
 }
 
-private class SkyPlayer(private val view: View, private val resource: Int) {
+private class SkyPlayer(
+    private val view: View,
+    private val resource: Int,
+    private val onOpaque: (Boolean) -> Unit,
+) {
     private var player: MediaPlayer? = null
 
     fun start(surface: Surface, onSize: (Int, Int) -> Unit) {
@@ -111,7 +115,9 @@ private class SkyPlayer(private val view: View, private val resource: Int) {
             }
             video.setOnInfoListener { item, what, _ ->
                 if (player === item && what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
-                    view.animate().alpha(1f).setDuration(350).start()
+                    view.animate().alpha(1f).setDuration(350).withEndAction {
+                        if (player === item) onOpaque(true)
+                    }.start()
                 }
                 false
             }
@@ -130,15 +136,16 @@ private class SkyPlayer(private val view: View, private val resource: Int) {
 
     fun release() {
         view.animate().cancel()
+        onOpaque(false)
         view.alpha = 0f
         player?.release()
         player = null
     }
 }
 
-private class SkySurface(context: Context, resource: Int) :
+private class SkySurface(context: Context, resource: Int, onOpaque: (Boolean) -> Unit) :
     SurfaceView(context), SurfaceHolder.Callback {
-    private val video = SkyPlayer(this, resource)
+    private val video = SkyPlayer(this, resource, onOpaque)
 
     init {
         alpha = 0f
@@ -161,7 +168,7 @@ private class SkySurface(context: Context, resource: Int) :
 
 private class WeatherVideo(context: Context, private val resource: Int) :
     TextureView(context), TextureView.SurfaceTextureListener {
-    private val video = SkyPlayer(this, resource)
+    private val video = SkyPlayer(this, resource) { }
     private var frameWidth = 0
     private var frameHeight = 0
 

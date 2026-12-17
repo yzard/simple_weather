@@ -7,6 +7,7 @@ import java.io.IOException
 import kotlinx.coroutines.*
 
 private const val FORECAST_JOB = 5912
+private const val EMPTY_WIDGET_JOB = 5913
 internal const val HOUR_MS = 3_600_000L
 internal const val DAILY_FORECAST_LIMIT = 96
 
@@ -38,8 +39,6 @@ internal fun Context.openMeteoPaused() =
     getSharedPreferences("weather.usage", Context.MODE_PRIVATE).getLong("OpenMeteo.until", 0) >
         System.currentTimeMillis()
 
-private val initialAlerts = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
 @Synchronized
 internal fun Context.reserveForecast(
     city: City,
@@ -61,14 +60,6 @@ internal fun Context.reserveForecast(
 
 internal class ForecastLimited(val waitMillis: Long) : IOException("Provider rate limit")
 
-// Keep the initial warning check independent of page recomposition after the forecast is saved.
-internal fun Context.refreshInitialBulletin(place: City) {
-    initialAlerts.launch {
-        runCatching { updatedBulletin(place) }
-            .onFailure { Log.w("WeatherRefresh", "Initial alerts unavailable: ${it.javaClass.simpleName}") }
-    }
-}
-
 internal fun Context.scheduleForecasts() {
     val jobs = getSystemService(JobScheduler::class.java)
     if (jobs.getPendingJob(FORECAST_JOB) != null) return
@@ -82,6 +73,16 @@ internal fun Context.scheduleForecasts() {
         Log.w("WeatherRefresh", "Could not schedule hourly weather")
 }
 
+internal fun Context.requestEmptyWidgets() {
+    val jobs = getSystemService(JobScheduler::class.java)
+    if (jobs.getPendingJob(EMPTY_WIDGET_JOB) != null) return
+    val job = JobInfo.Builder(EMPTY_WIDGET_JOB, ComponentName(this, ForecastService::class.java))
+        .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+        .build()
+    if (jobs.schedule(job) != JobScheduler.RESULT_SUCCESS)
+        Log.w("WeatherRefresh", "Could not schedule missing widget forecasts")
+}
+
 class ForecastService : JobService() {
     private val tasks = mutableMapOf<Int, Job>()
 
@@ -90,29 +91,43 @@ class ForecastService : JobService() {
             CoroutineScope(Dispatchers.Main).launch {
                 withContext(Dispatchers.IO) {
                     val widgets = weatherWidgetIds().map { widgetPlace(it) }
-                    val pinned = listOf(selected())
+                    val missingOnly = params.jobId == EMPTY_WIDGET_JOB
+                    val pinned = if (missingOnly) emptyList() else listOf(selected())
+                    val subscriptions = if (missingOnly) emptyList() else saved().filter {
+                        subscribed(it) || rainOn(it)
+                    }
                     val others =
-                        (widgets + saved()).sortedBy {
+                        (widgets + subscriptions).sortedBy {
                             store().getLong("forecast.last:" + it.key, 0)
                         }
                     val order =
                         (pinned + others)
                             .distinctBy { it.key }
+                            .filter { !missingOnly || cache(it) == null }
                             .filter {
                                 System.currentTimeMillis() -
                                     store().getLong("forecast.last:" + it.key, 0) >= HOUR_MS
                             }
                     // Preserve capacity for later hours, rotating through large city lists.
-                    for (batch in order.take(4).chunked(2)) {
+                    val trigger = if (missingOnly) ForecastTrigger.Open else ForecastTrigger.Scheduled
+                    val requested = if (missingOnly) order else order.take(4)
+                    for (batch in requested.chunked(2)) {
                         ensureActive()
                         loadLocations(
                             batch,
-                            { readForecast(it, ForecastTrigger.Scheduled).forecast },
+                            { city ->
+                                val data = readForecast(city, trigger).forecast
+                                if (city in widgets && data != null &&
+                                    needsMinuteForecast(data.code, data.upcoming) &&
+                                    cachedOutlook(city, data) == null
+                                ) runCatching { requestOutlook(city) }
+                                data
+                            },
                         ) { _, _ ->
                         }
-                        for (city in batch) {
+                        if (!missingOnly) for (city in batch) {
                             ensureActive()
-                            runCatching { updatedBulletin(city) }
+                            runCatching { demandBulletin(city) }
                         }
                     }
                     redrawWidgets()

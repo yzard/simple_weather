@@ -135,8 +135,7 @@ internal fun NationalWeather(place: City, data: Forecast, f: Boolean) {
             withContext(Dispatchers.IO) {
                 runCatching {
                         val item =
-                            JSONObject(fetch("$WWIS/json/${station.id}_en.json"))
-                                .getJSONObject("city")
+                            context.stationWeather(station)
                         require(item.getInt("cityId") == station.id)
                         nationalDays(item, data.displayTime.toLocalDate(), f)
                         item
@@ -212,6 +211,7 @@ internal fun Context.countryFor(city: City): String? {
                 city == City("深圳", 22.54, 114.06) -> "CN"
             else ->
                 runCatching {
+                        reserveRequest(Provider.Geocoder, 1, false)
                         android.location
                             .Geocoder(this)
                             .getFromLocation(city.lat, city.lon, 1)
@@ -228,6 +228,11 @@ internal fun Context.officialForecast(city: City): JSONObject? {
     val country = countryFor(city) ?: return null
     val station =
         stationList(city).firstOrNull { it.distance <= 25 && it.country == country } ?: return null
+    return stationWeather(station).put("distance", station.distance)
+}
+
+@Synchronized
+private fun Context.stationWeather(station: NationalCity): JSONObject {
     val file = File(cacheDir, "wwis-${station.id}.json")
     val body =
         if (file.isFile && System.currentTimeMillis() - file.lastModified() in 0 until HOUR_MS)
@@ -237,7 +242,7 @@ internal fun Context.officialForecast(city: City): JSONObject? {
                 require(JSONObject(it).getJSONObject("city").getInt("cityId") == station.id)
                 runCatching { file.writeText(it) }
             }
-    return JSONObject(body).getJSONObject("city").put("distance", station.distance)
+    return JSONObject(body).getJSONObject("city")
 }
 
 private fun officialCode(condition: String): Int? =

@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:tools="http://schemas.android.com/tools" xmlns:android="http://schemas.android.com/apk/res/android">
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
@@ -8,6 +8,9 @@
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
  <application android:localeConfig="@xml/locales" android:name=".WeatherApplication" android:networkSecurityConfig="@xml/network" android:theme="@android:style/Theme.Material.NoActionBar" android:icon="@drawable/sky" android:label="@string/app_name" android:allowBackup="false" android:resizeableActivity="true">
+ <provider android:name="androidx.startup.InitializationProvider" android:authorities="${applicationId}.androidx-startup" android:exported="false" tools:node="merge">
+  <meta-data android:name="androidx.profileinstaller.ProfileInstallerInitializer" tools:node="remove"/>
+ </provider>
  <receiver android:name=".WidgetWakeReceiver" android:exported="false">
   <intent-filter>
    <action android:name="android.intent.action.BOOT_COMPLETED"/>

@@ -99,7 +99,7 @@ class WatchService : Service() {
             if (rainOn(city))
                 scope.launch {
                     while (isActive && rainOn(city)) {
-                        val forecast = runCatching { outlook(city) }.getOrNull()
+                        val forecast = runCatching { requestOutlook(city) }.getOrNull()
                         ensureActive()
                         if (forecast != null && rainOn(city)) rainNotice(city, forecast)
                         delay(if (forecast == null) 60000 else 300000)
@@ -119,6 +119,8 @@ class WatchService : Service() {
                                     .apply {
                                         connectTimeout = 8000
                                         readTimeout = 45000
+                                        reserveRequest(Provider.Relay, 1, false)
+                                        checkThrottle(Provider.Relay)
                                     }
                                     .getInputStream()
                                     .bufferedReader()
@@ -295,10 +297,16 @@ internal fun showRainForecast(code: Int, forecast: Outlook?): Boolean =
         code in 95..99 ||
         forecast?.rates?.any { it >= .1 } == true
 
+internal fun needsMinuteForecast(code: Int, hours: List<Hour>): Boolean =
+    showRainForecast(code, null) || hours.take(2).any {
+        showRainForecast(it.code, null) || (it.metrics[Metric.Amount] ?: 0) > 0
+    }
+
 @Composable
 internal fun RainCard(
     city: City,
     data: Forecast,
+    active: Boolean,
     onVisibility: (Boolean) -> Unit,
     warning: (@Composable () -> Unit)?,
 ) {
@@ -307,17 +315,22 @@ internal fun RainCard(
     val context = LocalContext.current
     var result by remember(city) { mutableStateOf<Outlook?>(null) }
     var failed by remember(city) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(city, data) {
-        failed = false
-        result =
-            withContext(Dispatchers.IO) {
-                context.widgetRain(city, data)?.outlook
-                    ?: data.root.optJSONObject("minutely_15")?.let {
-                        widgetModel(it, data.zone, Instant.now().epochSecond)
-                    }
+    LaunchedEffect(city, data, active) {
+        if (!active) return@LaunchedEffect
+        while (isActive) {
+            val saved = withContext(Dispatchers.IO) { context.cachedOutlook(city, data) }
+            val expected = needsMinuteForecast(code, data.upcoming)
+            result = saved
+            failed = false
+            if (saved == null && expected) {
+                delay(450)
+                result = withContext(Dispatchers.IO) {
+                    runCatching { context.requestOutlook(city) }.getOrNull()
+                }
+                failed = result == null
             }
-        failed = result == null
+            delay(if (failed) 60_000L else 300_000L)
+        }
     }
 
     val visible = showRainForecast(code, result)
@@ -341,20 +354,10 @@ internal fun RainCard(
             )
             if (o == null) {
                 if (failed)
-                    TextButton({
-                        failed = false
-                        scope.launch {
-                            result =
-                                withContext(Dispatchers.IO) {
-                                    runCatching { outlook(city) }
-                                        .getOrNull()
-                                        ?.also { context.updateWidgetOutlook(city, it) }
-                                }
-                            failed = result == null
-                        }
-                    }) {
-                        Text(localText("点按获取分钟降水预报", "Tap for minute-by-minute precipitation"))
-                    }
+                    Text(
+                        localText("分钟预报暂不可用，将自动重试", "Minute forecast unavailable. Retrying automatically."),
+                        fontSize = 13.sp,
+                    )
                 else Box(Modifier.padding(vertical = 12.dp)) { PlaceholderBar(128.dp, 12.dp) }
             } else {
                 Text(o.periodText(kind), fontSize = 13.sp, lineHeight = 18.sp)

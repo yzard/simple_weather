@@ -27,6 +27,7 @@ fun coordinates(query: String): City? {
 @Suppress("DEPRECATION")
 fun address(context: Context, q: String): List<Pair<City, String>> {
     if (!Geocoder.isPresent()) return emptyList()
+    reserveRequest(Provider.Geocoder, 1, false)
     return Geocoder(context)
         .getFromLocationName(q, 5)
         .orEmpty()

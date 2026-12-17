@@ -61,3 +61,16 @@ Flags,IntendedVsync,FrameDeadline,GpuCompleted,FrameCompleted,
         self.assertIn("2 over 1/60 s", combined)
         self.assertIn("First five per swipe 0/10", initial)
         self.assertIn("1 over 1/60 s, animation P95 18.00 ms", initial)
+
+    def test_deadline_at_submission_excludes_missing_timestamps(self) -> None:
+        history = """Flags,IntendedVsync,FrameDeadline,GpuCompleted,FrameCompleted,CommandSubmissionCompleted,
+0,100,8000100,10000100,10000100,8000100,
+0,100,8000100,10000100,10000100,7000100,
+0,100,8000100,10000100,10000100,0,
+0,100,25000100,10000100,10000100,7000100,
+---PROFILEDATA---
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'swipe'
+            path.write_text(history)
+            self.assertIn("deadline reached by submission on 1/2 timed misses", summary(read_frames(path)))

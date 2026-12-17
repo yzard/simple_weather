@@ -12,6 +12,9 @@ check_profile() {
     header=$(unzip -p "$profile" primary.prof | od -An -tx1 | awk 'NR==1 {print $1 $2 $3 $4 $5 $6 $7 $8}')
     [[ "$header" == "$version" ]] || { echo "Unexpected profile format in $profile" >&2; exit 1; }
 }
+# The standalone installer reads these two assets without a .dm sidecar.
+cmp <(unzip -p build/mobile/weather.apk assets/dexopt/baseline.prof) <(unzip -p build/mobile/api28/weather.dm primary.prof)
+cmp <(unzip -p build/mobile/weather.apk assets/dexopt/baseline.profm) <(unzip -p build/mobile/api31/weather.dm primary.profm)
 check_profile build/mobile/api28/weather.dm 70726f0030313000
 check_profile build/mobile/api31/weather.dm 70726f0030313500
 

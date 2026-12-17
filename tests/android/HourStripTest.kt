@@ -5,6 +5,17 @@ import org.junit.Test
 
 class HourStripTest {
     @Test
+    fun pinnedSelectorReusesOnlyTheSameSymbolAtTheSameDensity() {
+        val original = SymbolKey(2, true, 53)
+        assertEquals(59, original.side)
+        val icons = mapOf(original to "selector")
+        assertEquals("selector", icons[SymbolKey(2, true, 53)])
+        assertNull(icons[SymbolKey(3, true, 53)])
+        assertNull(icons[SymbolKey(2, false, 53)])
+        assertNull(icons[SymbolKey(2, true, 60)])
+    }
+
+    @Test
     fun narrowAndWideCardsShowOnlyWholeHours() {
         for ((width, expected) in listOf(300 to 5, 349 to 6, 405 to 7, 710 to 12)) {
             val layout = HourStripLayout(width, 59f, 24)

@@ -65,14 +65,11 @@ internal fun widgetModel(block: JSONObject, zone: ZoneId, now: Long): Outlook? {
     return Outlook(now, rates, false)
 }
 
-internal fun Context.widgetRain(place: City, forecast: Forecast?): WidgetPrecipitation? {
-    if (forecast == null) return null
-    val now = Instant.now().epochSecond
+internal fun Context.recentOutlook(place: City, now: Long): Outlook? {
     val prefs = store()
     val key = "widget.precipitation:" + place.key
     val start = prefs.getLong(key, 0)
-    val recent =
-        if (now - start in 0..300) {
+    return if (now - start in 0 until 300L) {
             val rates =
                 prefs.getString(key + ".rates", null)?.split(',')?.mapNotNull {
                     it.toDoubleOrNull()
@@ -80,12 +77,18 @@ internal fun Context.widgetRain(place: City, forecast: Forecast?): WidgetPrecipi
             if (rates?.size == 60) Outlook(start, rates, prefs.getBoolean(key + ".radar", false))
             else null
         } else null
-    val outlook =
-        recent
-            ?: forecast.root.optJSONObject("minutely_15")?.let {
-                widgetModel(it, forecast.zone, now)
-            }
-            ?: return null
+}
+
+internal fun Context.cachedOutlook(place: City, forecast: Forecast): Outlook? {
+    val now = Instant.now().epochSecond
+    return recentOutlook(place, now)
+        ?: forecast.root.optJSONObject("minutely_15")?.let { widgetModel(it, forecast.zone, now) }
+}
+
+internal fun Context.widgetRain(place: City, forecast: Forecast?): WidgetPrecipitation? {
+    if (forecast == null) return null
+    val outlook = cachedOutlook(place, forecast) ?: return null
+    val prefs = store()
     return widgetPrecipitation(
         outlook,
         forecast.zone,
@@ -97,10 +100,8 @@ internal fun Context.widgetRain(place: City, forecast: Forecast?): WidgetPrecipi
 internal fun Context.updateWidgetOutlook(place: City, outlook: Outlook) {
     val key = "widget.precipitation:" + place.key
     val prefs = store()
-    val wet = outlook.rates.any { it >= .1 }
-    if (!wet && !prefs.contains(key) && !outlook.radar) return
     val previous = prefs.getLong(key, 0)
-    if (outlook.start < previous) return
+    if (outlook.start <= previous) return
     prefs
         .edit()
         .putLong(key, outlook.start)

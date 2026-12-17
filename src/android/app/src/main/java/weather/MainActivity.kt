@@ -29,9 +29,22 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.profileinstaller.ProfileInstaller
 import androidx.window.layout.*
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.*
+
+private object ProfileResult : ProfileInstaller.DiagnosticsCallback {
+    override fun onDiagnosticReceived(code: Int, data: Any?) = Unit
+
+    override fun onResultReceived(code: Int, data: Any?) {
+        when (code) {
+            ProfileInstaller.RESULT_INSTALL_SUCCESS -> android.util.Log.i("WeatherProfile", "Profile staged")
+            ProfileInstaller.RESULT_ALREADY_INSTALLED -> Unit
+            else -> android.util.Log.w("WeatherProfile", "Profile installation returned $code", data as? Throwable)
+        }
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,6 +64,13 @@ class MainActivity : ComponentActivity() {
         if (useCloud()) updateWatch()
         val layouts = WindowInfoTracker.getOrCreate(this).windowLayoutInfo(this)
         setContent {
+            LaunchedEffect(Unit) {
+                // Stage the APK profile even on a short visit. ART schedules compilation.
+                withFrameNanos { }
+                withContext(Dispatchers.IO) {
+                    ProfileInstaller.writeProfile(applicationContext, { it.run() }, ProfileResult)
+                }
+            }
             val layout by layouts.collectAsState(null)
             val hinge =
                 layout?.displayFeatures?.filterIsInstance<FoldingFeature>()?.firstOrNull {
@@ -180,7 +200,7 @@ fun Weather(hinge: FoldingFeature?) {
             while (isActive) {
                 val fresh =
                     withContext(Dispatchers.IO) {
-                        context.readForecast(place, ForecastTrigger.Open).forecast
+                        context.demandForecast(place).forecast
                     }
                 if (fresh != null) forecasts[place.key] = fresh
                 delay(900000)
@@ -269,12 +289,14 @@ fun Weather(hinge: FoldingFeature?) {
             val city = cities[index]
             val data = forecasts[city.key]
             var error by remember { mutableStateOf(false) }
-            LaunchedEffect(city, reload, resumed) {
-                if (!resumed) return@LaunchedEffect
+            val selectedPage = pager.settledPage == index && !list && !previewEffects
+            LaunchedEffect(city, reload, resumed, selectedPage) {
+                if (!resumed || !selectedPage) return@LaunchedEffect
+                withContext(Dispatchers.IO) { context.cache(city) }?.let { forecasts[city.key] = it }
                 while (isActive) {
                     val result =
                         withContext(Dispatchers.IO) {
-                            context.readForecast(city, ForecastTrigger.Open)
+                            context.demandForecast(city)
                         }
                     val forecast = result.forecast
                     if (forecast != null) forecasts[city.key] = forecast
@@ -296,6 +318,7 @@ fun Weather(hinge: FoldingFeature?) {
                     f,
                     hinge,
                     error,
+                    resumed && selectedPage && details == null,
                     mapPlace == city,
                     { mapPlace = if (it) city else null },
                     { refreshNow(city) },
@@ -395,10 +418,11 @@ fun Weather(hinge: FoldingFeature?) {
         if (!list || !resumed) return@LaunchedEffect
         val missing = mutableSetOf<String>()
         loadLocations(cities, context::cache) { key, forecast ->
-            if (forecast != null) forecasts[key] = forecast else missing.add(key)
+            if (forecast != null) forecasts[key] = forecast
+            if (forecast == null || forecast.age() >= 60) missing.add(key)
         }
         for (batch in cities.filter { it.key in missing }.chunked(2)) {
-            loadLocations(batch, { context.readForecast(it, ForecastTrigger.Open).forecast }) {
+            loadLocations(batch, { context.demandForecast(it).forecast }) {
                 key, forecast ->
                 if (forecast != null) forecasts[key] = forecast
             }

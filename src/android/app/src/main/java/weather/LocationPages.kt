@@ -52,6 +52,8 @@ fun Context.saveLocation(pages: List<City>, previous: City?, next: City) {
                     "country:",
                     "bulletin:",
                     "forecast.last:",
+                    "precipitation.attempt:",
+                    "bulletin.attempt:",
                     "met.expires:",
                 )) edit.remove(prefix + previous.key)
             prefs.all.forEach { (key, value) ->
@@ -145,6 +147,7 @@ fun Context.resolveDistrict(city: City): String? {
     if (!Geocoder.isPresent()) return null
     val name =
         try {
+            reserveRequest(Provider.Geocoder, 1, false)
             val address = Geocoder(this).getFromLocation(city.lat, city.lon, 1)?.firstOrNull()
             address?.countryCode?.let {
                 store().edit().putString("country:" + city.key, it).apply()

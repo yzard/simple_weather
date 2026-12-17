@@ -6,6 +6,8 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.Locale
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 // Only query the NWS point service near its areas of responsibility. The
@@ -190,6 +192,32 @@ internal suspend fun android.content.Context.updatedBulletin(place: City): Bulle
     }
 
 private val warningLock = Any()
+private val demandLocks = Array(16) { Mutex() }
+
+internal fun needsBulletin(cached: Bulletin?, lastAttempt: Long, now: Long): Boolean =
+    cached?.incomplete != false && (lastAttempt == 0L || now - lastAttempt !in 0 until 60_000L)
+
+// Direct subscription events still bypass the page cache, but always use the
+// provider limiter. A failed page request must not erase a valid earlier signal.
+internal suspend fun android.content.Context.demandBulletin(place: City): Bulletin? =
+    withContext(Dispatchers.IO) {
+        demandLocks[place.key.hashCode() and 15].withLock {
+            val saved = storedBulletin(place)
+            val now = System.currentTimeMillis()
+            val attempt = "bulletin.attempt:" + place.key
+            if (!needsBulletin(saved, store().getLong(attempt, 0), now)) return@withLock saved
+            store().edit().putLong(attempt, now).apply()
+            try {
+                updatedBulletin(place)
+            } catch (error: java.io.IOException) {
+                android.util.Log.w("WeatherRefresh", "Bulletin deferred: ${error.javaClass.simpleName}")
+                saved
+            } catch (_: org.json.JSONException) {
+                android.util.Log.w("WeatherRefresh", "Malformed bulletin")
+                saved
+            }
+        }
+    }
 
 internal suspend fun android.content.Context.storedBulletin(place: City): Bulletin? =
     withContext(Dispatchers.IO) {

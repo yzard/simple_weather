@@ -14,12 +14,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.window.layout.FoldingFeature
 import kotlin.math.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -32,6 +35,7 @@ fun Dashboard(
     f: Boolean,
     hinge: FoldingFeature?,
     error: Boolean,
+    active: Boolean,
     fullMap: Boolean,
     setMap: (Boolean) -> Unit,
     refresh: () -> Unit,
@@ -70,8 +74,16 @@ fun Dashboard(
     var report by remember(place) { mutableStateOf<Bulletin?>(null) }
     var loadingAlerts by remember(place) { mutableStateOf(true) }
     val alertScope = rememberCoroutineScope()
-    LaunchedEffect(place, data) {
+    LaunchedEffect(place, data, active) {
+        if (!active) return@LaunchedEffect
         report = context.storedBulletin(place)
+        if (report?.incomplete != false) {
+            loadingAlerts = report == null
+            delay(650)
+            val saved = report
+            report = runCatching { context.demandBulletin(place) }.getOrElse { saved }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        }
         loadingAlerts = false
     }
     var wet by remember(place, data.updated) { mutableStateOf(showRainForecast(data.code, null)) }
@@ -85,9 +97,9 @@ fun Dashboard(
         ) {
             alertScope.launch {
                 loadingAlerts = true
-                val incoming = runCatching { context.updatedBulletin(place) }.getOrNull()
+                val incoming = runCatching { context.demandBulletin(place) }.getOrNull()
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                report = incoming
+                if (incoming != null) report = incoming
                 loadingAlerts = false
                 if (incoming != null) context.sendNotices(place, incoming.signals)
             }
@@ -188,7 +200,7 @@ fun Dashboard(
             }
         CardSplash(data.scene())
 
-        RainCard(place, data, { wet = it }, if (report?.signals.isNullOrEmpty()) null else alerts)
+        RainCard(place, data, active, { wet = it }, if (report?.signals.isNullOrEmpty()) null else alerts)
         if (data.chinaAir()) airCard()
         FoldingSurface(
             0.dp,
@@ -207,6 +219,7 @@ fun Dashboard(
                 wet,
                 true,
                 f,
+                active,
                 fullMap,
                 setMap,
                 report?.signals.orEmpty(),
@@ -226,6 +239,7 @@ fun Dashboard(
                 wet,
                 false,
                 f,
+                active,
                 fullMap,
                 setMap,
                 report?.signals.orEmpty(),
@@ -237,9 +251,13 @@ fun Dashboard(
         var climate by remember(place) { mutableStateOf<Climate?>(null) }
         var climateError by remember(place) { mutableStateOf(false) }
         var retry by remember(place) { mutableIntStateOf(0) }
-        LaunchedEffect(place, retry) {
+        var climateVisible by remember(place) { mutableStateOf(false) }
+        LaunchedEffect(place, retry, active, climateVisible) {
+            if (!active || !climateVisible || climate != null) return@LaunchedEffect
             climateError = false
-            val result = runCatching { loadClimate(context, place, retry > 0) }.getOrNull()
+            // Avoid starting an archive download for pages crossed during a swipe.
+            delay(1500)
+            val result = runCatching { loadClimate(context, place) }.getOrNull()
             awaitForecastIdle(scrolling)
             climate = result
             climateError = result == null
@@ -432,7 +450,9 @@ fun Dashboard(
         if (report?.signals.isNullOrEmpty()) alerts()
         MapFooter(place)
         NationalWeather(place, data, f)
-        ClimateCard(place, data, f, climate, climateError) { retry++ }
+        Box(Modifier.onGloballyPositioned { climateVisible = !it.boundsInWindow().isEmpty }) {
+            ClimateCard(place, data, f, climate, climateError) { retry++ }
+        }
         TextButton(onClick = refresh, modifier = Modifier.fillMaxWidth()) {
             Text(
                 (if (data.norway) "MET Norway" else "Open-Meteo") +
@@ -610,19 +630,29 @@ fun GlassCard(content: @Composable ColumnScope.() -> Unit) {
 fun DividerLine() =
     HorizontalDivider(Modifier.padding(vertical = 11.dp), color = Color.White.copy(.24f))
 
+internal data class SymbolKey(val code: Int, val day: Boolean, val pixels: Int) {
+    val padding = (pixels + 19) / 20
+    val side = pixels + padding * 2
+}
+
+// The pinned selector, original selector and forecast rows can share GPU textures.
+// Eviction drops only the cache reference. Composed rows still own their icons.
+private object SymbolCache : android.util.LruCache<SymbolKey, ImageBitmap>(2 * 1024 * 1024) {
+    override fun sizeOf(key: SymbolKey, value: ImageBitmap) = value.width * value.height * 4
+
+    override fun create(key: SymbolKey): ImageBitmap =
+        ImageBitmap(key.side, key.side).also {
+            Canvas(it).nativeCanvas.symbol(key.code, key.day, key.side / 2f, key.side / 2f, key.pixels.toFloat())
+            it.prepareToDraw()
+        }
+}
+
 @Composable
 fun Symbol(code: Int, day: Boolean, width: Dp) {
-    // Rasterize at display density once. Leave room for rays outside the nominal box.
     val pixels = with(LocalDensity.current) { width.roundToPx().coerceAtLeast(1) }
-    val padding = (pixels + 19) / 20
-    val icon =
-        remember(code, day, pixels) {
-            val side = pixels + padding * 2
-            ImageBitmap(side, side).also {
-                Canvas(it).nativeCanvas.symbol(code, day, side / 2f, side / 2f, pixels.toFloat())
-            }
-        }
-    Canvas(Modifier.size(width)) { drawImage(icon, IntOffset(-padding, -padding)) }
+    val key = remember(code, day, pixels) { SymbolKey(code, day, pixels) }
+    val icon = remember(key) { checkNotNull(SymbolCache.get(key)) }
+    Canvas(Modifier.size(width)) { drawImage(icon, IntOffset(-key.padding, -key.padding)) }
 }
 
 internal class HourStripLayout(widthPx: Int, targetPx: Float, hours: Int) {

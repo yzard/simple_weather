@@ -32,6 +32,10 @@ internal fun SkyBackdrop(
     moon: MoonView?,
 ) {
     val code = scene.code
+    val clip = scene.resource(day)
+    var active by remember { mutableStateOf(false) }
+    val playing = active && enabled
+    var opaque by remember(clip, playing) { mutableStateOf(false) }
     Box(
         Modifier.fillMaxSize().drawWithCache {
             val image =
@@ -41,17 +45,16 @@ internal fun SkyBackdrop(
                 )
             Canvas(image).nativeCanvas.sky(code, day, 480f, image.height.toFloat())
             onDrawBehind {
-                drawImage(image, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
+                // The opaque SurfaceView clears the entire fallback image.
+                if (!opaque) drawImage(image, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
             }
         }
     ) {
-        var active by remember { mutableStateOf(false) }
         LifecycleResumeEffect(Unit) {
             active = ValueAnimator.areAnimatorsEnabled()
             onPauseOrDispose { active = false }
         }
-        val clip = scene.resource(day)
-        if (active && enabled) key(clip) { SkyVideo(clip, day && clip == R.raw.sky_blue) }
+        if (playing) key(clip) { SkyVideo(clip, day && clip == R.raw.sky_blue) { opaque = it } }
         if (brightOvercast && day && scene == SkyScene.Cloudy)
             Box(
                 Modifier.fillMaxSize()

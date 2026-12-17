@@ -23,7 +23,14 @@ internal data class Usage(val at: Long, val units: Int)
 
 internal enum class Provider(val windows: List<Window>) {
     OpenMeteo(listOf(Window(60_000, 600), Window(HOUR_MS, 5000), Window(24 * HOUR_MS, 10000))),
+    // Local sub-budget leaves room for city and precipitation forecasts.
+    Details(listOf(Window(60_000, 500), Window(HOUR_MS, 2000), Window(24 * HOUR_MS, 6000))),
+    Relay(listOf(Window(1000, 4), Window(60_000, 60))),
+    Geocoder(listOf(Window(1000, 2))),
     Norway(listOf(Window(1000, 19))),
+    // OpenFreeMap publishes no fixed quota. Its tile semaphore still caps concurrency.
+    VectorTiles(emptyList()),
+    RasterTiles(listOf(Window(1000, 4))),
     Radar(listOf(Window(60000, 100))),
     National(listOf(Window(1000, 2))),
     Warnings(listOf(Window(1000, 8))),
@@ -33,6 +40,8 @@ internal enum class Provider(val windows: List<Window>) {
 internal fun providerFor(host: String): Provider? =
     when {
         host.endsWith(".open-meteo.com") -> Provider.OpenMeteo
+        host == "tiles.openfreemap.org" -> Provider.VectorTiles
+        host == "tile.openstreetmap.org" -> Provider.RasterTiles
         host == "api.met.no" -> Provider.Norway
         host.endsWith(".rainviewer.com") -> Provider.Radar
         host == "worldweather.wmo.int" -> Provider.National
@@ -87,11 +96,12 @@ private object ProviderLimits {
     lateinit var prefs: SharedPreferences
 
     @Synchronized
-    fun reserve(source: Provider, cost: Int): Long {
+    fun reserve(source: Provider, cost: Int, detail: Boolean): Long {
         val key = source.name
         val now = System.currentTimeMillis()
         val blocked = prefs.getLong("$key.until", 0)
         if (blocked > now) return blocked - now
+        if (source.windows.isEmpty()) return 0L
         val cutoff = now - source.windows.maxOf { it.millis }
         val recent =
             prefs.getString(key, "").orEmpty().split(',').mapNotNull {
@@ -108,6 +118,10 @@ private object ProviderLimits {
                 if (prefs.getString("month", null) == month.toString()) prefs.getInt("monthly", 0)
                 else 0
             if (used + cost > 300000) return Long.MAX_VALUE
+            if (detail) {
+                val detailWait = reserve(Provider.Details, cost, false)
+                if (detailWait > 0) return detailWait
+            }
             editor.putString("month", month.toString()).putInt("monthly", used + cost)
         }
         val ledger = (recent + Usage(now, cost)).joinToString(",") { "${it.at}:${it.units}" }
@@ -136,20 +150,30 @@ private object ProviderLimits {
     }
 }
 
-internal fun URLConnection.weatherStream(): java.io.InputStream {
-    val provider = providerFor(url.host) ?: return getInputStream()
-    val cost = if (provider == Provider.OpenMeteo) weatherUnits(url.query.orEmpty()) else 1
+internal fun reserveRequest(provider: Provider, cost: Int, detail: Boolean) {
     while (true) {
-        val wait = ProviderLimits.reserve(provider, cost)
+        val wait = ProviderLimits.reserve(provider, cost, detail)
         if (wait == 0L) break
         if (wait > 1000L) throw ForecastLimited(wait)
         Thread.sleep(wait)
     }
     android.util.Log.i("WeatherQuota", "$provider request, $cost estimated units")
-    if (this is HttpURLConnection && responseCode == 429) {
+}
+
+internal fun URLConnection.checkThrottle(provider: Provider) {
+    if (this is HttpURLConnection &&
+        (responseCode == 429 || (responseCode == 503 && getHeaderField("Retry-After") != null))
+    ) {
         ProviderLimits.pause(provider, getHeaderField("Retry-After"))
         disconnect()
         throw ForecastLimited(Long.MAX_VALUE)
     }
+}
+
+internal fun URLConnection.weatherStream(): java.io.InputStream {
+    val provider = providerFor(url.host) ?: throw IOException("Unregistered weather provider")
+    val cost = if (provider == Provider.OpenMeteo) weatherUnits(url.query.orEmpty()) else 1
+    reserveRequest(provider, cost, provider == Provider.OpenMeteo && cost >= 81)
+    checkThrottle(provider)
     return getInputStream()
 }

@@ -65,8 +65,9 @@ fun terrainHours(city: City, start: ZonedDateTime): String {
         }
     val heights =
         JSONObject(
-                fetch(
-                    "https://api.open-meteo.com/v1/elevation?latitude=${coords(true)}&longitude=${coords(false)}"
+                fetchDetail(
+                    "https://api.open-meteo.com/v1/elevation?latitude=${coords(true)}&longitude=${coords(false)}",
+                    24 * HOUR_MS,
                 )
             )
             .getJSONArray("elevation")
@@ -100,19 +101,14 @@ fun terrainHours(city: City, start: ZonedDateTime): String {
 
 @Composable
 fun Horizon(city: City, start: ZonedDateTime) {
-    var request by remember(city, start) { mutableIntStateOf(0) }
     var result by remember(city, start) { mutableStateOf("") }
-    LaunchedEffect(request, city, start) {
-        if (request > 0) {
-            result = localText("正在读取地形…", "Loading terrain…")
-            result =
-                withContext(Dispatchers.IO) {
-                    runCatching { terrainHours(city, start) }
-                        .getOrDefault(localText("地形数据暂不可用", "Terrain unavailable"))
-                }
+    LaunchedEffect(city, start) {
+        delay(450)
+        result = withContext(Dispatchers.IO) {
+            runCatching { terrainHours(city, start) }
+                .getOrDefault(localText("地形数据暂不可用", "Terrain unavailable"))
         }
     }
-    TextButton({ request++ }) { Text(localText("估算地形遮挡", "Estimate terrain effects")) }
     if (result.isNotEmpty()) {
         Text(result)
         Text(

@@ -16,6 +16,8 @@ class ProviderLimitsTest {
         assertEquals(261, weatherUnits("start_date=1991-01-01&end_date=2000-12-31"))
         assertEquals(Provider.OpenMeteo, providerFor("air-quality-api.open-meteo.com"))
         assertEquals(Provider.Radar, providerFor("tilecache.rainviewer.com"))
+        assertEquals(Provider.VectorTiles, providerFor("tiles.openfreemap.org"))
+        assertEquals(Provider.RasterTiles, providerFor("tile.openstreetmap.org"))
     }
 
     @Test

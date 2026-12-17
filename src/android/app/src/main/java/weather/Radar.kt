@@ -37,6 +37,7 @@ fun scans(): List<Scan> {
         }
 }
 
+private val radarLocks = Array(16) { Any() }
 private val radarCache by lazy { android.util.LruCache<String, Bitmap>(24) }
 
 fun radarImage(city: City, scan: Scan?): Bitmap {
@@ -44,9 +45,12 @@ fun radarImage(city: City, scan: Scan?): Bitmap {
     val path =
         if (scan == null) "/v2/coverage/0/512/6/$coords/0/0_0.png"
         else "${scan.path}/512/6/$coords/2/0_0.png"
-    radarCache.get(path)?.let {
-        return it
+    return synchronized(radarLocks[path.hashCode() and 15]) {
+        radarCache.get(path) ?: downloadRadar(path)
     }
+}
+
+private fun downloadRadar(path: String): Bitmap {
     return URL("https://tilecache.rainviewer.com$path")
         .openConnection()
         .apply {
@@ -164,7 +168,20 @@ fun modelOutlook(raw: String, now: Long): Outlook {
     return Outlook(now, rates, false)
 }
 
-fun outlook(city: City): Outlook {
+private val outlookLocks = Array(16) { Any() }
+
+internal fun android.content.Context.requestOutlook(city: City): Outlook =
+    synchronized(outlookLocks[city.key.hashCode() and 15]) {
+        val now = Instant.now().epochSecond
+        recentOutlook(city, now)?.let { return@synchronized it }
+        val key = "precipitation.attempt:" + city.key
+        val elapsed = now - store().getLong(key, 0)
+        if (elapsed in 0 until 60L) throw ForecastLimited((60 - elapsed) * 1000)
+        store().edit().putLong(key, now).apply()
+        outlook(city).also { updateWidgetOutlook(city, it) }
+    }
+
+private fun outlook(city: City): Outlook {
     val now = Instant.now().epochSecond
     runCatching { motion(city, scans(), now) }
         .getOrNull()

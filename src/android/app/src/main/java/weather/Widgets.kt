@@ -36,6 +36,10 @@ fun Context.redrawWidgets() {
     val snapshots = ids.associateWith { widgetPlace(it) }
     val forecasts = snapshots.values.distinctBy { it.key }.associate { it.key to cache(it) }
     for ((id, place) in snapshots) displayWidget(manager, id, place, forecasts[place.key])
+    if (snapshots.values.any {
+            forecasts[it.key] == null &&
+                System.currentTimeMillis() - store().getLong("forecast.last:" + it.key, 0) >= HOUR_MS
+        }) requestEmptyWidgets()
     val next = forecasts.values.mapNotNull { it?.nextSolarChange(now) }.minOrNull()
     WidgetClock.schedule(this, ids.isNotEmpty(), next)
     registerPreviews()
@@ -287,7 +291,7 @@ fun Canvas.widget(
     CardText(this)
         .title(title, place.local, pad, 20 * unit, 16 * unit, if (wide) w * .65f else w - 2 * pad)
     if (data == null) {
-        label(localText("轻触加载天气", "Tap to load"), pad, top * .75f, 14 * unit, left)
+        label(localText("等待天气更新", "Awaiting weather"), pad, top * .75f, 14 * unit, left)
         return
     }
     fun t(n: Int) = temperature(n, f)

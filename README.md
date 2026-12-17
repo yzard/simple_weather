@@ -10,7 +10,9 @@ Install on Android 8.0 or later. **No Docker or server required.** The interface
 
 Moving from a debug build? Export your cities before uninstalling it. The first official release uses a different signing key. Uninstalling clears local data, so set up widgets and alerts again. Subsequent official releases install over the previous version.
 
-For faster first scrolling with ADB, download the optional `weather-profiles.zip` and `weather.apk` from the **same release**. Extract the ZIP beside the APK. On Android 12 or later run `adb install-multiple -r weather.apk api31/weather.dm`. On Android 9–11 use `api28/weather.dm` instead. Android can then precompile scrolling code during installation. Tapping the APK alone still works.
+**Install just the APK.** It includes a [Baseline Profile](https://developer.android.com/topic/performance/baselineprofiles/manually-create-measure) for the forecast and scrolling code. Simple Weather stages it in the background after the first screen appears. Android decides when to compile it, often while idle and charging. A fresh sideload may still run uncompiled on first launch. No ADB command is required.
+
+For optional install-time compilation with ADB, download the optional `weather-profiles.zip` and `weather.apk` from the **same release**. Extract the ZIP beside the APK. On Android 12 or later run `adb install-multiple -r weather.apk api31/weather.dm`. On Android 9–11 use `api28/weather.dm` instead. Android can then precompile scrolling code during installation. Tapping the APK alone still works.
 
 | Phone · 384 dp | Unfolded layout · 768 dp |
 | :---: | :---: |
@@ -36,7 +38,7 @@ Captured in **Locations → ⋯ → Previews & Tests** with Shanghai selected. T
 
 ## Refresh and sources
 
-The app, location list and widgets read saved forecasts on open or screen wake. When a place has no saved forecast, opening it starts an asynchronous request immediately. Choose **Locations → ⋯ → Refresh Current Location** for a manual update. Android schedules an hourly job, with up to four locations per run and 96 city attempts per rolling day per installation. A manual retry has a one-minute cooldown. Alerts and rain monitoring have separate schedules. Map fields and climate history load on demand.
+Saved weather appears first. Missing or expired forecasts load on demand. Minute precipitation and visible map and climate cards load automatically. Selected locations, installed widgets and subscriptions can update in the background. Routine jobs handle up to four places an hour, with a rolling limit of 96 city attempts per installation per day. Manual retries have a one-minute cooldown. See the [request and rate limit audit](docs/api-requests.md) in Chinese.
 
 For matching locations, daily high, low and conditions use official reports via the [WMO World Weather Information Service](https://worldweather.wmo.int). Tap the daily source below the map footer for dates and fields. Other fields use Open-Meteo, or MET Norway when unavailable. The latter receives coordinates rounded to three decimal places. In fallback mode, unavailable probabilities, UV, gusts and visibility may be absent. [Sources and usage limits](docs/credits.md)
 

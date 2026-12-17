@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from src.relay.server import alerts
+from src.relay.server import Upstream, alerts
 
 ROOT = Path('/srv/private')
 LIMIT = threading.BoundedSemaphore(16)
@@ -52,6 +52,15 @@ def permitted(header: str, path: Path) -> bool:
     return isinstance(expected, str) and hmac.compare_digest(digest, expected)
 
 
+# Every location uses the same radar timeline. Do not poll it once per subscriber.
+radar_timeline = Upstream(2, 60, 60)
+
+
+def latest_radar() -> str:
+    with urllib.request.urlopen('https://api.rainviewer.com/public/weather-maps.json', timeout=6) as response:
+        return str(json.load(response)['radar']['past'][-1]['time'])
+
+
 def refresh(feed: Feed, point: tuple[float, float], weather: bool, rain: bool) -> None:
     with feed.lock:
         now = time.monotonic()
@@ -65,8 +74,7 @@ def refresh(feed: Feed, point: tuple[float, float], weather: bool, rain: bool) -
         if rain and now >= feed.radar_due:
             feed.radar_due = now + 60
             try:
-                with urllib.request.urlopen('https://api.rainviewer.com/public/weather-maps.json', timeout=6) as response:
-                    feed.radar = str(json.load(response)['radar']['past'][-1]['time'])
+                feed.radar = radar_timeline.read((), latest_radar)
             except (OSError, ValueError, KeyError, TypeError, IndexError):
                 feed.radar_due = now + 30
 
@@ -128,6 +136,8 @@ class Handler(BaseHTTPRequestHandler):
     def reply(self, status: int, body: dict) -> None:
         content = json.dumps(body).encode()
         self.send_response(status)
+        if status == 429:
+            self.send_header('Retry-After', '15')
         self.send_header('Content-Type', 'application/json')
         self.send_header('Cache-Control', 'no-store')
         self.send_header('Content-Length', str(len(content)))

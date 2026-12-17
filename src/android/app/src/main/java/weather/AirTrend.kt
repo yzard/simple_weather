@@ -32,7 +32,7 @@ fun AirTrend(place: City, aqi: Int, cn: Boolean) {
                 runCatching {
                         val api =
                             "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${place.lat}&longitude=${place.lon}&past_hours=24&forecast_hours=24&hourly=us_aqi,${fields.keys.joinToString(",")}&timeformat=unixtime"
-                        JSONObject(fetch(api)).getJSONObject("hourly")
+                        JSONObject(fetchDetail(api, HOUR_MS)).getJSONObject("hourly")
                     }
                     .getOrNull()
             }

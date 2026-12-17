@@ -118,7 +118,9 @@ private fun poll(base: String, token: String, request: JSONObject): JSONObject {
         connection.doOutput = true
         connection.setRequestProperty("Authorization", "Bearer $token")
         connection.setRequestProperty("Content-Type", "application/json")
+        reserveRequest(Provider.Relay, 1, false)
         connection.outputStream.use { it.write(request.toString().toByteArray()) }
+        connection.checkThrottle(Provider.Relay)
         if (connection.responseCode == 403) throw SecurityException(localText("未配对", "Not paired"))
         checkResponse(connection.responseCode)
         return connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
@@ -464,7 +466,7 @@ class RefreshReceiver : BroadcastReceiver() {
                             context.sendNotices(place, context.updatedBulletin(place).signals)
                     "rain" ->
                         if (context.rainOn(place)) {
-                            val result = outlook(place)
+                            val result = context.requestOutlook(place)
                             if (context.rainOn(place)) context.rainNotice(place, result, false)
                         }
                 }

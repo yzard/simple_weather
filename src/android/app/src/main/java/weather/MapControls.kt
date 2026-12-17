@@ -227,16 +227,14 @@ internal fun MapPlaces(layer: Layer, f: Boolean, close: () -> Unit, pick: (City)
                             value =
                                 withContext(Dispatchers.IO) {
                                     runCatching {
-                                            val a =
-                                                JSONObject(
-                                                        fetch(
-                                                            "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${city.lat}&longitude=${city.lon}&current=$AIR_FIELDS"
-                                                        )
-                                                    )
-                                                    .getJSONObject("current")
+                                            if (data == null || data.norway || data.age() > 120)
+                                                return@runCatching null
+                                            val saved = context.store().getString("air:" + city.key, null)
+                                                ?: return@runCatching null
+                                            val a = JSONObject(saved)
                                             when {
                                                 layer == Layer.Dust -> a.getInt("pm2_5")
-                                                data?.chinaAir() == true -> chinaIndex(a, -1)
+                                                data.chinaAir() -> chinaIndex(a, -1)
                                                 else -> a.getInt("us_aqi")
                                             }
                                         }

@@ -19,6 +19,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.*
 import java.net.URL
 import java.time.*
@@ -121,7 +123,7 @@ private data class Region(val x: Double, val y: Double) {
         return String.format(Locale.US, "%.4f", value)
     }
 
-    fun load(air: Boolean, factor: Int): JSONArray {
+    fun query(air: Boolean, factor: Int): String {
         val indices = 0 until side * side
         val locations =
             "latitude=" +
@@ -132,12 +134,36 @@ private data class Region(val x: Double, val y: Double) {
             if (air)
                 "https://air-quality-api.open-meteo.com/v1/air-quality?$locations&current=$AIR_FIELDS"
             else
-                "https://api.open-meteo.com/v1/forecast?$locations&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,precipitation&forecast_hours=25&models=best_match&cell_selection=nearest"
-        return JSONArray(fetch(url)).also { require(it.length() == side * side) }
+                "https://api.open-meteo.com/v1/forecast?$locations&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,precipitation&forecast_hours=28&models=best_match&cell_selection=nearest"
+        return url
     }
 }
 
 private val tiles = android.util.LruCache<String, Bitmap>(48)
+
+private val rasterLocks = Array(16) { Any() }
+
+private fun rasterTile(path: String, file: java.io.File): Bitmap? {
+    if (file.isFile && System.currentTimeMillis() - file.lastModified() in 0L..604800000L) {
+        BitmapFactory.decodeFile(file.path)?.let { return it }
+    }
+    val bytes = URL("https://tile.openstreetmap.org/$path")
+        .openConnection()
+        .apply {
+            setRequestProperty("User-Agent", "SimpleWeatherAndroid/1.0 (weather.sky)")
+            connectTimeout = 6500
+            readTimeout = 6000
+        }
+        .weatherStream()
+        .use { it.readBytes() }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also {
+        try {
+            file.writeBytes(bytes)
+        } catch (error: java.io.IOException) {
+            android.util.Log.w("WeatherMap", "Raster cache unavailable", error)
+        }
+    }
+}
 
 private suspend fun baseMap(center: Region, cache: java.io.File, factor: Int) = coroutineScope {
     val region = Region(center.x * factor, center.y * factor)
@@ -154,38 +180,15 @@ private suspend fun baseMap(center: Region, cache: java.io.File, factor: Int) = 
         List(9) { i ->
             async(Dispatchers.IO) {
                 val path = "$level/${(left+i%3+total)%total}/${top+i/3}.png"
-                tiles.get(path)
-                    ?: runCatching {
-                            val file = java.io.File(cache, "osm-" + path.replace('/', '-'))
-                            if (
-                                file.exists() &&
-                                    System.currentTimeMillis() - file.lastModified() < 604800000L
-                            ) {
-                                BitmapFactory.decodeFile(file.path)?.let {
-                                    tiles.put(path, it)
-                                    return@runCatching it
-                                }
-                            }
-                            URL("https://tile.openstreetmap.org/$path")
-                                .openConnection()
-                                .apply {
-                                    setRequestProperty(
-                                        "User-Agent",
-                                        "SimpleWeatherAndroid/1.0 (weather.sky)",
-                                    )
-                                    connectTimeout = 6500
-                                    readTimeout = 6000
-                                }
-                                .getInputStream()
-                                .use {
-                                    val bytes = it.readBytes()
-                                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also {
-                                        runCatching { file.writeBytes(bytes) }
-                                    }
-                                }
-                                ?.also { tiles.put(path, it) }
-                        }
-                        .getOrNull()
+                synchronized(rasterLocks[path.hashCode() and 15]) {
+                    val file = java.io.File(cache, "osm-" + path.replace('/', '-'))
+                    tiles.get(path) ?: try {
+                        rasterTile(path, file)?.also { tiles.put(path, it) }
+                    } catch (_: java.io.IOException) {
+                        // Keep the old base geography while the tile provider is unavailable.
+                        BitmapFactory.decodeFile(file.path)
+                    }
+                }
             }
         }
     val result = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
@@ -244,6 +247,7 @@ fun WeatherMap(
     wet: Boolean,
     wide: Boolean,
     f: Boolean,
+    active: Boolean,
     full: Boolean,
     setMap: (Boolean) -> Unit,
     warnings: List<Signal>,
@@ -261,6 +265,8 @@ fun WeatherMap(
     val home = remember(place) { Region(mapX(place.lon), mapY(place.lat).coerceIn(1.0, 127.0)) }
     var region by remember(place) { mutableStateOf(home) }
     var retry by remember { mutableIntStateOf(0) }
+    var previewVisible by remember(place) { mutableStateOf(false) }
+    val demanded = active && (full || previewVisible)
 
     var zoom by remember(place) { mutableFloatStateOf(1f) }
     val factor = if (zoom >= 4) 4 else if (zoom >= 2) 2 else 1
@@ -268,16 +274,19 @@ fun WeatherMap(
     var vectors by remember(region, retry, factor) { mutableStateOf<List<PositionedTile>?>(null) }
     val hasMap = vectors != null || map != null
     var weather by
-        remember(region, data.updated, retry, factor) { mutableStateOf<JSONArray?>(null) }
+        remember(region, data.updated, retry, factor) { mutableStateOf<MapGrid?>(null) }
     var pollution by
-        remember(region, data.updated, retry, factor) { mutableStateOf<JSONArray?>(null) }
+        remember(region, data.updated, retry, factor) { mutableStateOf<MapGrid?>(null) }
     var error by
         remember(region, layer.pollution, retry, data.updated, factor) { mutableStateOf(false) }
     var baseError by remember(region, retry) { mutableStateOf(false) }
 
     var hour by remember(layer) { mutableIntStateOf(0) }
     var playing by remember(layer, full) { mutableStateOf(false) }
-    val points = if (layer.pollution) pollution else weather
+    val loaded = if (layer.pollution) pollution else weather
+    val points = loaded?.rows
+    val sampleHour = hour + (loaded?.ageHours ?: 0)
+    var limited by remember(region, layer.pollution, retry, factor) { mutableStateOf(false) }
     var radar by remember(full) { mutableStateOf(false) }
     var pinChoice by remember { mutableStateOf<City?>(null) }
     var frames by remember(region, retry) { mutableStateOf(emptyList<Scan>()) }
@@ -292,8 +301,8 @@ fun WeatherMap(
     var radarFailed by remember(region, retry) { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(Instant.now().epochSecond) }
     val location = City(localText("地图中心", "Map Center"), latitude(region.y), longitude(region.x))
-    LaunchedEffect(radar, region, retry) {
-        while (radar) {
+    LaunchedEffect(radar, region, retry, demanded) {
+        while (radar && demanded) {
             delay(400)
             try {
                 val all = withContext(Dispatchers.IO) { scans() }
@@ -317,8 +326,8 @@ fun WeatherMap(
             delay(300000)
         }
     }
-    LaunchedEffect(radar, index, frames, future, region, retry, playing) {
-        if (!radar || frames.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(radar, index, frames, future, region, retry, playing, demanded) {
+        if (!demanded || !radar || frames.isEmpty()) return@LaunchedEffect
         if (!future) {
             val scan = frames.getOrNull(index) ?: return@LaunchedEffect
             image =
@@ -338,11 +347,12 @@ fun WeatherMap(
             } else index = (index + 1) % frames.size
         }
     }
-    LaunchedEffect(region, retry, factor, full) {
+    LaunchedEffect(region, retry, factor, full, demanded) {
+        if (!demanded || hasMap) return@LaunchedEffect
         delay(350)
         baseError = false
         val tiles =
-            runCatching { vectorMap(cache, region.x, region.y, factor, full || retry > 0) }
+            runCatching { vectorMap(cache, region.x, region.y, factor, demanded) }
                 .onFailure { failure ->
                     if (failure is CancellationException) throw failure
                     android.util.Log.w(
@@ -353,7 +363,6 @@ fun WeatherMap(
                 .getOrNull()
         if (!full) awaitForecastIdle(scrolling)
         vectors = tiles
-        if (tiles == null && !full && retry == 0) return@LaunchedEffect
         if (tiles == null) {
             val fallback = runCatching { baseMap(region, cache, factor) }.getOrNull()
             if (!full) awaitForecastIdle(scrolling)
@@ -365,46 +374,27 @@ fun WeatherMap(
                 "Vector tiles ready at level ${7 + factor.countTrailingZeroBits()}",
             )
     }
-    LaunchedEffect(region, layer.pollution, retry, data.updated, factor, full) {
-        if (points != null) return@LaunchedEffect
-        delay(450)
-        val result =
-            withContext(Dispatchers.IO) {
-                // A preview represents 81 points. Reuse a recent explicit map lookup.
-                val preview = java.io.File(cache, "map-grid-${place.key}-${layer.pollution}.json")
-                val atHome = region == home && factor == 1
-                val rows =
-                    runCatching {
-                            val cached =
-                                if (
-                                    atHome &&
-                                        retry == 0 &&
-                                        preview.isFile &&
-                                        System.currentTimeMillis() - preview.lastModified() in
-                                            0 until HOUR_MS
-                                )
-                                    runCatching { JSONArray(preview.readText()) }
-                                        .getOrNull()
-                                        ?.takeIf { it.length() == side * side }
-                                else null
-                            cached
-                                ?: if (full || retry > 0)
-                                    region.load(layer.pollution, factor).also {
-                                        if (atHome) runCatching { preview.writeText(it.toString()) }
-                                    }
-                                else null
-                        }
-                        .getOrNull()
-                if (layer.pollution && data.chinaAir() && rows != null)
-                    for (i in 0 until rows.length()) {
-                        val current = rows.getJSONObject(i).getJSONObject("current")
+    LaunchedEffect(region, layer.pollution, retry, data.updated, factor, full, radar, demanded) {
+        if (radar || !demanded) return@LaunchedEffect
+        delay(if (full) 450L else 900L)
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                val air = layer.pollution
+                val grid = mapGrid(cache, region.query(air, factor), air, demanded, System.currentTimeMillis(), ::fetch)
+                if (air && data.chinaAir() && grid != null) {
+                    for (i in 0 until grid.rows.length()) {
+                        val current = grid.rows.getJSONObject(i).getJSONObject("current")
                         current.put("cn_aqi", chinaIndex(current, -1) ?: org.json.JSONObject.NULL)
                     }
-                rows
+                }
+                grid
             }
+        }
         if (!full) awaitForecastIdle(scrolling)
-        if (layer.pollution) pollution = result else weather = result
-        error = result == null && (full || retry > 0)
+        val grid = result.getOrNull()
+        if (layer.pollution) pollution = grid else weather = grid
+        limited = result.exceptionOrNull() is ForecastLimited
+        error = grid == null && full
     }
     LaunchedEffect(playing, radar) {
         if (radar) return@LaunchedEffect
@@ -433,14 +423,14 @@ fun WeatherMap(
     val samples =
         remember(points, hour, layer, field) {
             points?.let { rows ->
-                MapField(FloatArray(side * side) { rows.readValue(it, layer, hour, field) })
+                MapField(FloatArray(side * side) { rows.readValue(it, layer, sampleHour, field) })
             }
         }
     val temperatures =
         remember(points, hour, layer) {
             if (layer == Layer.Rain && points != null)
                 MapField(
-                    FloatArray(side * side) { points.readValue(it, layer, hour, Layer.Heat.field) }
+                    FloatArray(side * side) { points.readValue(it, layer, sampleHour, Layer.Heat.field) }
                 )
             else null
         }
@@ -455,9 +445,9 @@ fun WeatherMap(
             if (layer != Layer.Wind || points == null || radar) emptyList()
             else
                 WindField(
-                        FloatArray(side * side) { points.readValue(it, layer, hour, layer.field) },
+                        FloatArray(side * side) { points.readValue(it, layer, sampleHour, layer.field) },
                         FloatArray(side * side) {
-                            points.readValue(it, layer, hour, "wind_direction_10m")
+                            points.readValue(it, layer, sampleHour, "wind_direction_10m")
                         },
                     )
                     .traces()
@@ -499,10 +489,8 @@ fun WeatherMap(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        if (points == null)
-                            (if (usesChinese) "${auto.title}地图 · 点按加载图层"
-                            else "${auto.title} Map · Tap to load")
-                        else (if (usesChinese) "${auto.title}地图" else "${auto.title} Map"),
+                        if (limited) localText("${auto.title}地图 · 暂时限流", "${auto.title} Map · Rate limited")
+                        else localText("${auto.title}地图", "${auto.title} Map"),
                         Modifier.weight(1f),
                         fontSize = 12.sp,
                         color = Color.White.copy(.78f),
@@ -524,6 +512,9 @@ fun WeatherMap(
                 else if (wide) Modifier.height(200.dp) else Modifier.aspectRatio(1f)
             Box(
                 area
+                    .onGloballyPositioned {
+                        if (!expanded) previewVisible = !it.boundsInWindow().isEmpty
+                    }
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(if (expanded) 0.dp else 12.dp))
                     .background(Color(0xff26313c))
@@ -809,14 +800,25 @@ fun WeatherMap(
                         maxLines = 1,
                     )
                 }
+                if (!radar && loaded != null && loaded.ageHours > 0) {
+                    Text(
+                        localText("缓存图层 · 非实时", "Cached layer · Not live"),
+                        Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp)
+                            .background(Color.Black.copy(.55f), RoundedCornerShape(10.dp)).padding(6.dp),
+                        fontSize = 12.sp,
+                    )
+                }
                 if ((if (radar) radarFailed else error) || baseError)
                     TextButton(onClick = { retry++ }, modifier = Modifier.align(Alignment.Center)) {
-                        Text(localText("地图加载失败，重试", "Map unavailable. Retry"))
+                        Text(
+                            if (!radar && limited) localText("图层请求已限流，稍后重试", "Layer rate limited. Retry later")
+                            else localText("地图加载失败，重试", "Map unavailable. Retry")
+                        )
                     }
                 if (hasMap || points != null) {
                     val metric = if (layer == Layer.Rain) Layer.Heat.field else field
                     val sampled =
-                        points?.readValue(middle, layer, hour, metric)?.takeIf { it.isFinite() }
+                        points?.readValue(middle, layer, sampleHour, metric)?.takeIf { it.isFinite() }
                     val current = region == home && hour == 0
                     val value =
                         when {

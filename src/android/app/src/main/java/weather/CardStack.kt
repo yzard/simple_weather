@@ -38,7 +38,9 @@ internal suspend fun prepareScroll() {
 }
 
 private class Viewport(val scroll: ScrollState) {
-    var top by mutableFloatStateOf(0f)
+    // Content and cards move together. Record relative offsets on placement,
+    // without walking to the root for every card on every scroll tick.
+    var content: LayoutCoordinates? = null
 }
 
 private val LocalViewport = compositionLocalOf<Viewport?> { null }
@@ -55,8 +57,8 @@ internal fun CardStack(
         Box(modifier) {
             Column(
                 Modifier.fillMaxWidth()
-                    .onGloballyPositioned { viewport.top = it.positionInRoot().y }
                     .verticalScroll(scroll)
+                    .onPlaced { viewport.content = it }
                     .padding(padding)
             ) {
                 content()
@@ -137,15 +139,16 @@ internal fun FoldingSurface(
         remember(viewport, row) {
             derivedStateOf(structuralEqualityPolicy()) {
                 if (viewport == null) expanded
-                else geometry?.fold(viewport.top + viewport.scroll.value, row) ?: expanded
+                else geometry?.fold(viewport.scroll.value.toFloat(), row) ?: expanded
             }
         }
     Box(Modifier.padding(bottom = 9.dp)) {
         Box(
             Modifier.fillMaxWidth()
-                .onGloballyPositioned {
-                    if (viewport != null) {
-                        val origin = it.positionInRoot().y + viewport.scroll.value
+                .onPlaced {
+                    val contentCoordinates = viewport?.content
+                    if (contentCoordinates != null && contentCoordinates.isAttached) {
+                        val origin = contentCoordinates.localPositionOf(it, Offset.Zero).y
                         val height = it.size.height.toFloat()
                         val previous = geometry
                         if (

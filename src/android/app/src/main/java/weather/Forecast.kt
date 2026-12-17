@@ -253,8 +253,9 @@ suspend fun Context.search(query: String) =
         val name = URLEncoder.encode(query, "UTF-8")
         val list =
             JSONObject(
-                    fetch(
-                        "https://geocoding-api.open-meteo.com/v1/search?name=$name&language=$weatherLanguage&count=12"
+                    fetchDetail(
+                        "https://geocoding-api.open-meteo.com/v1/search?name=$name&language=$weatherLanguage&count=12",
+                        HOUR_MS,
                     )
                 )
                 .optJSONArray("results") ?: JSONArray()
@@ -281,6 +282,14 @@ fun Context.cache(place: City) =
     }
 
 private val requests = ForecastRequests()
+
+internal fun Context.demandForecast(place: City): ForecastResult {
+    val cached = cache(place) ?: return readForecast(place, ForecastTrigger.Open)
+    val last = store().getLong("forecast.last:" + place.key, 0)
+    if (cached.age() < 60 || System.currentTimeMillis() - last < HOUR_MS)
+        return ForecastResult(cached, false)
+    return readForecast(place, ForecastTrigger.Scheduled)
+}
 
 internal fun Context.readForecast(place: City, trigger: ForecastTrigger): ForecastResult {
     val cached = cache(place)
@@ -329,7 +338,6 @@ internal fun Context.readForecast(place: City, trigger: ForecastTrigger): Foreca
                 "WeatherRefresh",
                 "Received forecast: official=${root.has("official")}, supplement=${if(source.norway) "MET Norway" else "Open-Meteo"}",
             )
-            if (trigger == ForecastTrigger.Open) applicationContext.refreshInitialBulletin(place)
             parsed
         }
     }

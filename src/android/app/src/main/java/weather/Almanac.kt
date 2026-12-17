@@ -15,6 +15,8 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import kotlin.math.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import org.shredzone.commons.suncalc.*
 
@@ -370,7 +372,12 @@ class Climate(raw: String) {
     }
 }
 
-suspend fun loadClimate(context: Context, city: City, requested: Boolean) =
+private val archiveLock = Mutex()
+
+suspend fun loadClimate(context: Context, city: City): Climate =
+    archiveLock.withLock { readClimate(context, city) }
+
+private suspend fun readClimate(context: Context, city: City) =
     withContext(Dispatchers.IO) {
         val file = File(context.cacheDir, "era5-1991-2020-${city.key}.json")
         if (file.isFile)
@@ -379,16 +386,17 @@ suspend fun loadClimate(context: Context, city: City, requested: Boolean) =
                 ?.let {
                     return@withContext it
                 }
-        if (!requested) return@withContext null
+        if (context.openMeteoPaused()) throw ForecastLimited(Long.MAX_VALUE)
         // A 30-year archive exceeds one minute's quota. Fetch each decade once.
         val combined = JSONObject()
         for (year in listOf(1991, 2001, 2011)) {
+            ensureActive()
             val part = File(context.cacheDir, "era5-$year-${city.key}.json")
             val url =
                 "https://archive-api.open-meteo.com/v1/archive?latitude=${city.lat}&longitude=${city.lon}&start_date=$year-01-01&end_date=${year+9}-12-31&models=era5&timezone=auto&daily=temperature_2m_max,temperature_2m_min,precipitation_sum"
             val decade =
-                if (part.isFile) JSONObject(part.readText())
-                else {
+                (if (part.isFile) runCatching { JSONObject(part.readText()) }.getOrNull() else null)
+                ?: run {
                     val body =
                         try {
                             fetch(url)
@@ -429,7 +437,7 @@ fun ClimateCard(
         val history = climate
         if (history == null) {
             if (error)
-                TextButton(retry) { Text(localText("点按加载历史气候", "Tap to load climate history")) }
+                TextButton(retry) { Text(localText("历史气候暂不可用 · 重试", "Climate history unavailable · Retry")) }
             else Box(Modifier.padding(vertical = 15.dp)) { PlaceholderBar(146.dp, 14.dp) }
             return@GlassCard
         }

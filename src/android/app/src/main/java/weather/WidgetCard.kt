@@ -135,7 +135,7 @@ fun Canvas.compactWidget(
     text.title(title, place.local, pad, top, titleSize, if (wide) w * .68f else w - 2 * pad)
     if (data == null) {
         text.line(
-            localText("轻触加载天气", "Tap to load"),
+            localText("等待天气更新", "Awaiting weather"),
             pad,
             .72f * h,
             14f * unit,

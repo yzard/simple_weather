@@ -17,6 +17,7 @@ private const val week = 604800000L
 private const val base = "https://tiles.openfreemap.org/planet"
 private val downloads = Semaphore(4)
 private val versionLock = Mutex()
+private val tileLocks = Array(32) { Mutex() }
 private var source: String? = null
 private val decoded = LruCache<String, VectorTile>(18)
 
@@ -104,7 +105,7 @@ private suspend fun loadTile(cache: File, level: Int, x: Int, y: Int, online: Bo
                     readTimeout = 6000
                     setRequestProperty("User-Agent", "SimpleWeatherAndroid/1.8 (weather.sky)")
                 }
-                .getInputStream()
+                .weatherStream()
                 .use { it.readBytes() }
         }
     val tile = VectorTile()
@@ -149,7 +150,10 @@ internal suspend fun vectorMap(
                 downloads.withPermit {
                     val tile =
                         try {
-                            loadTile(cache, level, Math.floorMod(x, count), y, online)
+                            val column = Math.floorMod(x, count)
+                            tileLocks[(31 * column + y) and 31].withLock {
+                                loadTile(cache, level, column, y, online)
+                            }
                         } catch (failure: IOException) {
                             if (index == 4) throw failure
                             return@withPermit null
