@@ -35,48 +35,60 @@ fun temperature(value: Int, fahrenheit: Boolean) =
     (if (fahrenheit) (value * 1.8 + 32).roundToInt() else value).toString() + "°"
 
 internal fun Forecast.currentCondition() =
-    if (code == 2 && current.optInt("cloud_cover", 0) >= MOSTLY_CLOUDY_COVER) "大部多云"
+    if (code == 2 && current.optInt("cloud_cover", 0) >= MOSTLY_CLOUDY_COVER)
+        localText("大部多云", "Mostly Cloudy")
     else condition(code)
 
 internal const val MOSTLY_CLOUDY_COVER = 65
 
 fun condition(code: Int) =
     when (code) {
-        0 -> "晴"
-        1 -> "大部晴朗"
-        2 -> "局部多云"
-        3 -> "阴"
+        0 -> localText("晴", "Clear")
+        1 -> localText("大部晴朗", "Mostly Clear")
+        2 -> localText("局部多云", "Partly Cloudy")
+        3 -> localText("阴", "Cloudy")
         45,
-        48 -> "有雾"
-        in 51..57 -> "毛毛雨"
+        48 -> localText("有雾", "Foggy")
+        in 51..57 -> localText("毛毛雨", "Drizzle")
         61,
-        80 -> "小雨"
+        80 -> localText("小雨", "Light Rain")
         63,
-        81 -> "中雨"
+        81 -> localText("中雨", "Rain")
         65,
-        82 -> "大雨"
+        82 -> localText("大雨", "Heavy Rain")
         66,
-        67 -> "冻雨"
+        67 -> localText("冻雨", "Freezing Rain")
         in 71..77,
         85,
-        86 -> "降雪"
-        in 95..99 -> "雷暴"
-        else -> "未知"
+        86 -> localText("降雪", "Snow")
+        in 95..99 -> localText("雷暴", "Thunderstorms")
+        else -> localText("未知", "Unknown")
     }
 
-enum class Metric(val title: String, val key: String, val unit: String) {
-    Temp("气温", "temperature_2m", "°"),
-    Rain("降水概率", "precipitation_probability", "%"),
-    Wind("风速", "wind_speed_10m", "km/h"),
-    Direction("风向", "wind_direction_10m", "°方位"),
-    Gust("阵风", "wind_gusts_10m", "km/h"),
-    Amount("降水量", "precipitation", "mm"),
-    Humidity("湿度", "relative_humidity_2m", "%"),
-    Dew("露点", "dew_point_2m", "°"),
-    Feels("体感温度", "apparent_temperature", "°"),
-    Uv("紫外线", "uv_index", ""),
-    Pressure("气压", "pressure_msl", "hPa"),
-    Visibility("能见度", "visibility", "km"),
+enum class Metric(
+    private val chinese: String,
+    private val english: String,
+    val key: String,
+    private val symbol: String,
+) {
+    Temp("气温", "Temperature", "temperature_2m", "°"),
+    Rain("降水概率", "Chance of Precipitation", "precipitation_probability", "%"),
+    Wind("风速", "Wind Speed", "wind_speed_10m", "km/h"),
+    Direction("风向", "Direction", "wind_direction_10m", "°"),
+    Gust("阵风", "Gusts", "wind_gusts_10m", "km/h"),
+    Amount("降水量", "Precipitation", "precipitation", "mm"),
+    Humidity("湿度", "Humidity", "relative_humidity_2m", "%"),
+    Dew("露点", "Dew Point", "dew_point_2m", "°"),
+    Feels("体感温度", "Feels Like", "apparent_temperature", "°"),
+    Uv("紫外线", "UV", "uv_index", ""),
+    Pressure("气压", "Pressure", "pressure_msl", "hPa"),
+    Visibility("能见度", "Visibility", "visibility", "km");
+
+    val unit
+        get() = if (this == Direction && usesChinese) "°方位" else symbol
+
+    val title
+        get() = localText(chinese, english)
 }
 
 data class Hour(
@@ -102,6 +114,7 @@ class Forecast(raw: String, instant: Instant?, place: City?) {
     constructor(raw: String) : this(raw, null, null)
 
     val root = JSONObject(raw)
+    val norway = root.optString("source") == "met.no"
     val current = root.getJSONObject("current")
 
     fun value(field: String) = current.getDouble(field).roundToInt()
@@ -119,7 +132,7 @@ class Forecast(raw: String, instant: Instant?, place: City?) {
                     number("temperature_2m"),
                     number("weather_code"),
                     number("is_day") == 1,
-                    number("precipitation_probability"),
+                    if (norway) -1 else number("precipitation_probability"),
                     Metric.entries
                         .mapNotNull { metric ->
                             val raw =
@@ -144,7 +157,7 @@ class Forecast(raw: String, instant: Instant?, place: City?) {
                 )
                     1
                 else 0
-            List(10) { index ->
+            List(if (norway) getJSONArray("time").length() else 10) { index ->
                 val i = first + index
                 fun number(key: String) = getJSONArray(key).optDouble(i, 0.0).roundToInt()
                 fun time(key: String) =
@@ -155,10 +168,10 @@ class Forecast(raw: String, instant: Instant?, place: City?) {
                     number("temperature_2m_min"),
                     number("temperature_2m_max"),
                     number("weather_code"),
-                    number("precipitation_probability_max"),
+                    if (norway) -1 else number("precipitation_probability_max"),
                     time("sunrise"),
                     time("sunset"),
-                    number("uv_index_max"),
+                    if (norway) -1 else number("uv_index_max"),
                 )
             }
         }
@@ -231,23 +244,30 @@ private fun requestText(url: String, allowCache: Boolean): String =
             connectTimeout = 5000
             readTimeout = 7000
         }
-        .getInputStream()
+        .weatherStream()
         .bufferedReader()
         .use { it.readText() }
 
-suspend fun search(query: String) =
+suspend fun Context.search(query: String) =
     withContext(Dispatchers.IO) {
         val name = URLEncoder.encode(query, "UTF-8")
         val list =
             JSONObject(
                     fetch(
-                        "https://geocoding-api.open-meteo.com/v1/search?name=$name&language=zh&count=12"
+                        "https://geocoding-api.open-meteo.com/v1/search?name=$name&language=$weatherLanguage&count=12"
                     )
                 )
                 .optJSONArray("results") ?: JSONArray()
         List(list.length()) { i ->
             list.getJSONObject(i).run {
-                City(getString("name"), getDouble("latitude"), getDouble("longitude")) to
+                val city = City(getString("name"), getDouble("latitude"), getDouble("longitude"))
+                val country = optString("country_code")
+                if (country.length == 2)
+                    store().edit().putString("country:" + city.key, country).apply()
+                val zone = optString("timezone")
+                if (zone in ZoneId.getAvailableZoneIds())
+                    store().edit().putString("zone:" + city.key, zone).apply()
+                city to
                     listOf(optString("admin1"), optString("country"))
                         .filter(String::isNotBlank)
                         .joinToString(" · ")
@@ -262,13 +282,64 @@ fun Context.cache(place: City) =
 
 private val requests = ForecastRequests()
 
-fun Context.refresh(place: City): Forecast =
-    requests.load(place.key) {
-        android.util.Log.i("WeatherRefresh", "Requesting current forecast")
-        downloadForecast(place).also {
-            android.util.Log.i("WeatherRefresh", "Received current forecast")
-        }
+internal fun Context.readForecast(place: City, trigger: ForecastTrigger): ForecastResult {
+    val cached = cache(place)
+    if (trigger == ForecastTrigger.Open) {
+        if (cached == null) scheduleMissingForecasts(place)
+        return ForecastResult(cached, cached == null)
     }
+    return networkFirst(
+        {
+            requests.load(place.key) {
+                if (!reserveForecast(place, trigger, cached != null))
+                    throw java.io.IOException("Forecast deferred")
+                android.util.Log.i("WeatherRefresh", "Requesting city forecast: $trigger")
+                val national = runCatching { officialForecast(place) }.getOrNull()
+                val source =
+                    if (store().getString("country:" + place.key, null) == "NO") {
+                        try {
+                            norwayForecast(place, cached)
+                        } catch (failure: java.io.IOException) {
+                            downloadForecast(place)
+                        }
+                    } else
+                        try {
+                            downloadForecast(place)
+                        } catch (failure: java.io.IOException) {
+                            android.util.Log.w(
+                                "WeatherRefresh",
+                                "Open-Meteo unavailable: ${failure.javaClass.simpleName}",
+                            )
+                            norwayForecast(place, cached)
+                        } catch (failure: org.json.JSONException) {
+                            norwayForecast(place, cached)
+                        }
+                val now = Instant.now()
+                val root = source.root
+                if (national != null) {
+                    runCatching {
+                            mergeOfficial(root, national, now.atZone(source.zone).toLocalDate())
+                        }
+                        .onFailure {
+                            android.util.Log.w(
+                                "WeatherRefresh",
+                                "Invalid official fields: ${it.javaClass.simpleName}",
+                            )
+                        }
+                }
+                val raw = root.toString()
+                val parsed = Forecast(raw, now, place)
+                store().edit().putString(place.key, raw).apply()
+                android.util.Log.i(
+                    "WeatherRefresh",
+                    "Received forecast: official=${root.has("official")}, supplement=${if(source.norway) "MET Norway" else "Open-Meteo"}",
+                )
+                parsed
+            }
+        },
+        { cached },
+    )
+}
 
 private fun Context.downloadForecast(place: City): Forecast {
     val raw =
@@ -279,7 +350,22 @@ private fun Context.downloadForecast(place: City): Forecast {
                 "&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max,sunrise,sunset,uv_index_max",
             allowCache = false,
         )
-    return Forecast(raw, Instant.now(), place).also {
-        store().edit().putString(place.key, raw).apply()
+    return Forecast(raw, null, place).also {
+        val editor = store().edit().remove("air:" + place.key)
+        try {
+            val air =
+                fetch(
+                    "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${place.lat}&longitude=${place.lon}&current=$AIR_FIELDS"
+                )
+            editor.putString(
+                "air:" + place.key,
+                JSONObject(air).getJSONObject("current").toString(),
+            )
+        } catch (failure: java.io.IOException) {
+            android.util.Log.w("WeatherRefresh", "Air unavailable: ${failure.javaClass.simpleName}")
+        } catch (failure: org.json.JSONException) {
+            android.util.Log.w("WeatherRefresh", "Invalid air response")
+        }
+        editor.apply()
     }
 }

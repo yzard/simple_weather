@@ -23,7 +23,11 @@ internal fun FloatingAction(label: String, action: () -> Unit, content: @Composa
     val source = remember { MutableInteractionSource() }
     val down by source.collectIsPressedAsState()
     val highlight by
-        animateFloatAsState(if (down) 1f else 0f, tween(if (down) 70 else 230), label = "按钮高光")
+        animateFloatAsState(
+            if (down) 1f else 0f,
+            tween(if (down) 70 else 230),
+            label = localText("按钮高光", "Button highlight"),
+        )
     Box(
         Modifier.size(48.dp)
             .semantics {
@@ -146,7 +150,7 @@ internal fun LocationTile(
                         maxLines = 1,
                     )
                     Text(
-                        if (city.local) LOCAL
+                        if (city.local) myLocationLabel
                         else
                             forecast?.let { clock(now.atZone(it.zone).toLocalDateTime()) } ?: "–:–",
                         fontSize = 12.sp,
@@ -174,7 +178,9 @@ internal fun LocationTile(
                         lineHeight = 17.sp,
                     )
                     Text(
-                        "最高 ${temperature(today.high,f)}  最低 ${temperature(today.low,f)}",
+                        (if (usesChinese)
+                            "最高 ${temperature(today.high,f)}  最低 ${temperature(today.low,f)}"
+                        else "H:${temperature(today.high,f)}  L:${temperature(today.low,f)}"),
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
                     )

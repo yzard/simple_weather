@@ -87,7 +87,7 @@ internal fun readVectorTile(bytes: ByteArray, consume: (VectorFeature) -> Unit) 
                 var kind = ""
                 var rank = 100
                 var local = ""
-                var chinese = ""
+                var preferred = ""
                 var geometry: ByteArray? = null
                 feature.fields featureField@{ field ->
                     when (field) {
@@ -99,7 +99,7 @@ internal fun readVectorTile(bytes: ByteArray, consume: (VectorFeature) -> Unit) 
                                 when (key) {
                                     "class" -> kind = value
                                     "name" -> local = value
-                                    "name:zh" -> chinese = value
+                                    "name:$weatherLanguage" -> preferred = value
                                     "rank",
                                     "admin_level" -> rank = value.toIntOrNull() ?: rank
                                 }
@@ -111,7 +111,9 @@ internal fun readVectorTile(bytes: ByteArray, consume: (VectorFeature) -> Unit) 
                     true
                 }
                 geometry?.let {
-                    consume(VectorFeature(name, extent, kind, rank, chinese.ifBlank { local }, it))
+                    consume(
+                        VectorFeature(name, extent, kind, rank, preferred.ifBlank { local }, it)
+                    )
                 }
             }
         true

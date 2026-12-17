@@ -18,7 +18,18 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 import org.shredzone.commons.suncalc.*
 
-private val phaseNames = listOf("新月", "娥眉月", "上弦月", "盈凸月", "满月", "亏凸月", "下弦月", "残月")
+private val phaseNames
+    get() =
+        listOf(
+            localText("新月", "New Moon"),
+            localText("娥眉月", "Waxing Crescent"),
+            localText("上弦月", "First Quarter"),
+            localText("盈凸月", "Waxing Gibbous"),
+            localText("满月", "Full Moon"),
+            localText("亏凸月", "Waning Gibbous"),
+            localText("下弦月", "Last Quarter"),
+            localText("残月", "Waning Crescent"),
+        )
 
 data class Moon(val phase: Int, val lit: Double, val waxing: Boolean)
 
@@ -133,7 +144,8 @@ fun Astronomy(
                             LunarDisc(view, 108.dp)
                         }
                         Text(
-                            (if (rising) "月出  " else "月落  ") + hour(if (rising) rise else set),
+                            (if (rising) localText("月出  ", "Moonrise  ")
+                            else localText("月落  ", "Moonset  ")) + hour(if (rising) rise else set),
                             fontSize = 13.sp,
                         )
                     }
@@ -148,13 +160,20 @@ fun Astronomy(
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        MeasurementLine("照明比例", "${(moon.lit*100).roundToInt()}%")
-                        HorizontalDividerLine()
-                        MeasurementLine(if (rising) "月出" else "月落", hour(if (rising) rise else set))
+                        MeasurementLine(
+                            localText("照明比例", "Illumination"),
+                            "${(moon.lit*100).roundToInt()}%",
+                        )
                         HorizontalDividerLine()
                         MeasurementLine(
-                            "下次满月",
-                            if (daysUntilFull == 0L) "今天" else "$daysUntilFull 天后",
+                            if (rising) localText("月出", "Moonrise") else localText("月落", "Moonset"),
+                            hour(if (rising) rise else set),
+                        )
+                        HorizontalDividerLine()
+                        MeasurementLine(
+                            localText("下次满月", "Next Full Moon"),
+                            if (daysUntilFull == 0L) localText("今天", "Today")
+                            else (if (usesChinese) "$daysUntilFull 天后" else "In $daysUntilFull d"),
                         )
                     }
                     Spacer(Modifier.width(14.dp))
@@ -164,11 +183,21 @@ fun Astronomy(
         }
     if (solarDetails)
         GlassCard {
-            Text("月落  " + hour(times.set))
-            TextButton(onClick = closeDetails) { Text("收起日照详情") }
-            Text("日照时长  ${total/60} 小时 ${total%60} 分钟", fontSize = 17.sp)
+            Text(localText("月落  ", "Moonset  ") + hour(times.set))
+            TextButton(onClick = closeDetails) {
+                Text(localText("收起日照详情", "Hide daylight details"))
+            }
+            Text(
+                (if (usesChinese) "日照时长  ${total/60} 小时 ${total%60} 分钟"
+                else "Daylight  ${total/60} h ${total%60} min"),
+                fontSize = 17.sp,
+            )
             if (sun.isAlwaysUp || sun.isAlwaysDown)
-                Text(if (sun.isAlwaysUp) "极昼 · 太阳全天在地平线上方" else "极夜 · 太阳全天在地平线下方")
+                Text(
+                    if (sun.isAlwaysUp)
+                        localText("极昼 · 太阳全天在地平线上方", "Polar day · Sun above the horizon all day")
+                    else localText("极夜 · 太阳全天在地平线下方", "Polar night · Sun below the horizon all day")
+                )
             else
                 Canvas(Modifier.fillMaxWidth().height(66.dp)) {
                     val horizon = size.height * .75f
@@ -199,9 +228,9 @@ fun Astronomy(
                 }
             if (!sun.isAlwaysUp && !sun.isAlwaysDown)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("日出 " + clock(day.rise), fontSize = 13.sp)
-                    Text("正午 " + hour(sun.noon), fontSize = 13.sp)
-                    Text("日落 " + clock(day.set), fontSize = 13.sp)
+                    Text(localText("日出 ", "Rise ") + clock(day.rise), fontSize = 13.sp)
+                    Text(localText("正午 ", "Noon ") + hour(sun.noon), fontSize = 13.sp)
+                    Text(localText("日落 ", "Set ") + clock(day.set), fontSize = 13.sp)
                 }
             if (sun.rise != null && sun.set != null) Horizon(place, start)
         }
@@ -224,17 +253,25 @@ fun Astronomy(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton({ selected = selected.minusMonths(1) }) { Text("上月") }
-                    Text("${month.year} 年 ${month.monthValue} 月", fontSize = 22.sp)
-                    TextButton({ selected = selected.plusMonths(1) }) { Text("下月") }
+                    TextButton({ selected = selected.minusMonths(1) }) {
+                        Text(localText("上月", "Previous month"))
+                    }
+                    Text(
+                        (if (usesChinese) "${month.year} 年 ${month.monthValue} 月"
+                        else
+                            "${month.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", java.util.Locale.ENGLISH))}"),
+                        fontSize = 22.sp,
+                    )
+                    TextButton({ selected = selected.plusMonths(1) }) {
+                        Text(localText("下月", "Next month"))
+                    }
                 }
                 Row {
-                    "一二三四五六日"
-                        .forEach {
-                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                Text(it.toString())
-                            }
+                    localText("一二三四五六日", "MTWTFSS").forEach {
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            Text(it.toString())
                         }
+                    }
                 }
                 val skip = month.atDay(1).dayOfWeek.value - 1
                 repeat((skip + samples.size + 6) / 7) { r ->
@@ -266,13 +303,19 @@ fun Astronomy(
                 }
                 val sample = samples[selected.dayOfMonth - 1].moon
                 Text(
-                    "${selected.dayOfMonth}日中午  ·  ${phaseNames[sample.phase]}  ·  照明 ${(100*sample.lit).roundToInt()}%"
+                    (if (usesChinese)
+                        "${selected.dayOfMonth}日中午  ·  ${phaseNames[sample.phase]}  ·  照明 ${(100*sample.lit).roundToInt()}%"
+                    else
+                        "Noon on ${selected.dayOfMonth}  ·  ${phaseNames[sample.phase]}  ·  ${(100*sample.lit).roundToInt()}% lit")
                 )
                 Text(
-                    "下次满月  " + full.format(DateTimeFormatter.ofPattern("M月d日 HH:mm")),
+                    localText("下次满月  ", "Next Full Moon  ") +
+                        full.format(
+                            DateTimeFormatter.ofPattern(localText("M月d日 HH:mm", "MMM d HH:mm"))
+                        ),
                     fontSize = 13.sp,
                 )
-                TextButton({ selected = today }) { Text("回到今天") }
+                TextButton({ selected = today }) { Text(localText("回到今天", "Today")) }
             }
         }
 }
@@ -327,7 +370,7 @@ class Climate(raw: String) {
     }
 }
 
-suspend fun loadClimate(context: Context, city: City) =
+suspend fun loadClimate(context: Context, city: City, requested: Boolean) =
     withContext(Dispatchers.IO) {
         val file = File(context.cacheDir, "era5-1991-2020-${city.key}.json")
         if (file.isFile)
@@ -336,9 +379,38 @@ suspend fun loadClimate(context: Context, city: City) =
                 ?.let {
                     return@withContext it
                 }
-        val url =
-            "https://archive-api.open-meteo.com/v1/archive?latitude=${city.lat}&longitude=${city.lon}&start_date=1991-01-01&end_date=2020-12-31&models=era5&timezone=auto&daily=temperature_2m_max,temperature_2m_min,precipitation_sum"
-        val raw = fetch(url)
+        if (!requested) return@withContext null
+        // A 30-year archive exceeds one minute's quota. Fetch each decade once.
+        val combined = JSONObject()
+        for (year in listOf(1991, 2001, 2011)) {
+            val part = File(context.cacheDir, "era5-$year-${city.key}.json")
+            val url =
+                "https://archive-api.open-meteo.com/v1/archive?latitude=${city.lat}&longitude=${city.lon}&start_date=$year-01-01&end_date=${year+9}-12-31&models=era5&timezone=auto&daily=temperature_2m_max,temperature_2m_min,precipitation_sum"
+            val decade =
+                if (part.isFile) JSONObject(part.readText())
+                else {
+                    val body =
+                        try {
+                            fetch(url)
+                        } catch (limited: ForecastLimited) {
+                            if (limited.waitMillis !in 1..60000) throw limited
+                            delay(limited.waitMillis + 100)
+                            fetch(url)
+                        }
+                    JSONObject(body).getJSONObject("daily").also {
+                        runCatching { part.writeText(it.toString()) }
+                    }
+                }
+            for (key in
+                listOf("time", "temperature_2m_max", "temperature_2m_min", "precipitation_sum")) {
+                val rows = decade.getJSONArray(key)
+                val output =
+                    combined.optJSONArray(key)
+                        ?: org.json.JSONArray().also { combined.put(key, it) }
+                repeat(rows.length()) { output.put(rows.get(it)) }
+            }
+        }
+        val raw = JSONObject().put("daily", combined).toString()
         Climate(raw).also { runCatching { file.writeText(raw) } }
     }
 
@@ -353,27 +425,44 @@ fun ClimateCard(
 ) {
     var month by remember(place) { mutableIntStateOf(data.displayTime.monthValue - 1) }
     GlassCard {
-        Text("历史气候  ·  1991–2020", fontSize = 16.sp)
+        Text(localText("历史气候  ·  1991–2020", "Climate  ·  1991–2020"), fontSize = 16.sp)
         val history = climate
         if (history == null) {
-            if (error) TextButton(retry) { Text("无法加载历史气候，重试") }
+            if (error)
+                TextButton(retry) { Text(localText("点按加载历史气候", "Tap to load climate history")) }
             else Box(Modifier.padding(vertical = 15.dp)) { PlaceholderBar(146.dp, 14.dp) }
             return@GlassCard
         }
         val normal = history.on(data.displayTime.toLocalDate())
         val diff = ((data.days.first().high - normal.high) * (if (f) 1.8 else 1.0)).roundToInt()
-        val label = if (diff == 0) "与常年同期持平" else "比常年同期${if(diff>0)"高" else "低"} ${abs(diff)}°"
-        Text("今日预报最高温$label", fontSize = 19.sp)
+        val label =
+            if (diff == 0) localText("与常年同期持平", "near average")
+            else
+                (if (usesChinese) "比常年同期${if(diff>0)"高" else "低"} ${abs(diff)}°"
+                else "${abs(diff)}° ${if(diff>0)"above" else "below"} average")
+        Text((if (usesChinese) "今日预报最高温$label" else "Today's high is $label"), fontSize = 19.sp)
         fun t(n: Double) = temperature(n.roundToInt(), f)
-        Text("往年同日平均  ${t(normal.low)} – ${t(normal.high)}", fontSize = 14.sp)
+        Text(
+            (if (usesChinese) "往年同日平均  ${t(normal.low)} – ${t(normal.high)}"
+            else "Average for this date  ${t(normal.low)} – ${t(normal.high)}"),
+            fontSize = 14.sp,
+        )
         var expanded by remember { mutableStateOf(false) }
-        TextButton({ expanded = !expanded }) { Text(if (expanded) "收起排行" else "逐年同日 · 极值排行") }
+        TextButton({ expanded = !expanded }) {
+            Text(
+                if (expanded) localText("收起排行", "Hide rankings")
+                else localText("逐年同日 · 极值排行", "Records for this date")
+            )
+        }
         if (expanded) {
             val ranks = history.ranked(data.displayTime.toLocalDate())
             var year by remember { mutableIntStateOf(0) }
             val record = ranks[year.coerceIn(ranks.indices)]
             Text(
-                "最高 ${t(ranks.first().second.high)} · 最低 ${t(ranks.minOf{it.second.low})} · 最多降水 ${measure(Metric.Amount,ranks.maxOf{it.second.rain})}"
+                (if (usesChinese)
+                    "最高 ${t(ranks.first().second.high)} · 最低 ${t(ranks.minOf{it.second.low})} · 最多降水 ${measure(Metric.Amount,ranks.maxOf{it.second.rain})}"
+                else
+                    "High ${t(ranks.first().second.high)} · Low ${t(ranks.minOf{it.second.low})} · Wettest ${measure(Metric.Amount,ranks.maxOf{it.second.rain})}")
             )
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 ranks.forEachIndexed { i, row ->
@@ -386,24 +475,35 @@ fun ClimateCard(
                 }
             }
             Text(
-                "${record.first} 年 · 最高温排名 ${1+ranks.count{it.second.high>record.second.high}} / ${ranks.size}"
+                (if (usesChinese)
+                    "${record.first} 年 · 最高温排名 ${1+ranks.count{it.second.high>record.second.high}} / ${ranks.size}"
+                else
+                    "${record.first} · High ranked ${1+ranks.count{it.second.high>record.second.high}} / ${ranks.size}")
             )
             Text(
-                "${t(record.second.low)} – ${t(record.second.high)}   降水 ${measure(Metric.Amount,record.second.rain)}"
+                (if (usesChinese)
+                    "${t(record.second.low)} – ${t(record.second.high)}   降水 ${measure(Metric.Amount,record.second.rain)}"
+                else
+                    "${t(record.second.low)} – ${t(record.second.high)}   Precip. ${measure(Metric.Amount,record.second.rain)}")
             )
         }
         DividerLine()
         var rain by remember { mutableStateOf(false) }
         Row {
-            FilterChip(!rain, { rain = false }, { Text("气温") })
+            FilterChip(!rain, { rain = false }, { Text(localText("气温", "Temperature")) })
             Spacer(Modifier.width(8.dp))
-            FilterChip(rain, { rain = true }, { Text("降水") })
+            FilterChip(rain, { rain = true }, { Text(localText("降水", "Precipitation")) })
         }
         val selected = history.monthly[month]
         val unit =
             if (rain) measure(Metric.Amount, selected.rain)
             else "${t(selected.low)} – ${t(selected.high)}"
-        Text("${month+1} 月常年平均  $unit", fontSize = 17.sp)
+        Text(
+            (if (usesChinese) "${month+1} 月常年平均  $unit"
+            else
+                "${java.time.Month.of(month+1).getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)} average  $unit"),
+            fontSize = 17.sp,
+        )
         val max = history.monthly.maxOf { if (rain) it.rain else it.high }
         val min = if (rain) 0.0 else history.monthly.minOf { it.low }
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
@@ -440,6 +540,10 @@ fun ClimateCard(
                 }
             }
         }
-        Text("ERA5 再分析 · Open-Meteo", fontSize = 12.sp, color = Color.White.copy(.75f))
+        Text(
+            localText("ERA5 再分析 · Open-Meteo", "ERA5 reanalysis · Open-Meteo"),
+            fontSize = 12.sp,
+            color = Color.White.copy(.75f),
+        )
     }
 }

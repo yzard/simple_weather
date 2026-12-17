@@ -21,7 +21,8 @@ internal fun minuteLevels(rates: List<Double>): FloatArray {
     }
 }
 
-internal fun minuteLabel(minute: Int) = if (minute == 0) "现在" else "${minute}分"
+internal fun minuteLabel(minute: Int) =
+    if (minute == 0) localText("现在", "Now") else (if (usesChinese) "${minute}分" else "${minute}m")
 
 // Both RemoteViews bitmaps and the Compose card use the same minute centers,
 // intensity scale, and round caps. Clear minutes remain visible as baseline dots.

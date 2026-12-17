@@ -4,13 +4,13 @@
 
 The [public relay](../src/relay/public.py) pairs with one installation. The Android foreground service opens HTTPS long polls for subscribed locations. It receives changes to alert bulletins and radar timestamps. The phone checks precipitation estimates before sending local notifications. The relay cannot restart a force-stopped app.
 
-1. In **位置列表 → ⋯ → 通知**, enter your HTTPS base URL, for example `https://relay.example/weather`. Copy the device fingerprint shown for this address.
+1. In **Locations → ⋯ → Notifications**, enter your HTTPS base URL, for example `https://relay.example/weather`. Copy the device fingerprint shown for this address.
 2. In `src/relay/private/config.toml`, set `device_hash = "REPLACE_WITH_DEVICE_FINGERPRINT"`. Restrict read access to the service account. Keep this file out of version control.
 3. Review [compose.yaml](../src/relay/compose.yaml). Set `RELAY_DOMAIN`, `RELAY_UID` and `RELAY_GID`. Create the external network `docker_weather_network` and attach your reverse proxy. The sample uses proxy-specific discovery labels. If configuring manually, preserve the path prefix when forwarding to `weather_relay:8787`.
 4. From `src/relay`, run `docker compose pull` and `docker compose up -d`. Check `curl -fsS https://relay.example/weather/health`. A health check alone does not verify device pairing.
-5. Tap **连接公网中继** and enable alerts for the desired cities. Android may display a foreground-service notification. Use **管理常驻通知** to manage the status channel separately.
+5. Tap **Connect Relay** and enable alerts for the desired cities. Android may display a foreground-service notification. Use **Manage Status Notification** to manage the status channel separately.
 
-Set `RELAY_PATH` without a leading slash to change the default path. Keep the client and proxy in sync. To prefill the address at build time, set `WEATHER_RELAY_URL` or save the address in `build/relay-url`. The environment variable takes precedence. The address is embedded in the APK. Never put credentials in it.
+Set `RELAY_PATH` without a leading slash to change the default path. Keep the client and proxy in sync. To prefill the address at build time, set `WEATHER_RELAY_URL` or save the address in `build/relay-url`. The environment variable takes precedence. Set it to an empty string to ignore a local URL for a standalone build. The address is embedded in the APK. Never put credentials in it.
 
 ## 中文设置步骤
 
@@ -22,4 +22,4 @@ Set `RELAY_PATH` without a leading slash to change the default path. Keep the cl
 4. 在 `src/relay` 下执行 `docker compose pull` 和 `docker compose up -d`，访问 `/weather/health` 确认可达，再用手机验证配对。
 5. 点「连接公网中继」并开启所需城市的提醒。可通过「管理常驻通知」单独管理状态通知，保留降水和气象预警通知。
 
-更改路径时设置不带前导斜线的 `RELAY_PATH`，同步修改代理和客户端。构建时可通过环境变量 `WEATHER_RELAY_URL` 或本地文件 `build/relay-url` 预填地址，环境变量优先。地址会写入 APK，请勿包含凭据。
+更改路径时设置不带前导斜线的 `RELAY_PATH`，同步修改代理和客户端。构建时可通过环境变量 `WEATHER_RELAY_URL` 或本地文件 `build/relay-url` 预填地址，环境变量优先，显式设为空字符串可忽略本地地址。地址会写入 APK，请勿包含凭据。

@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">天气</string>
+    <string name="widget_small">天气 2×2</string>
+    <string name="widget_medium">天气 2×4</string>
+    <string name="widget_large">天气 4×4</string>
+    <string name="widget_preview">天气预览</string>
+</resources>

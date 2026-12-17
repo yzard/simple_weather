@@ -36,6 +36,7 @@ import kotlinx.coroutines.*
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        scheduleForecasts()
         if (savedInstanceState == null) {
             val pages = orderedPages(saved())
             val target =
@@ -114,14 +115,40 @@ fun Weather(hinge: FoldingFeature?) {
             context.unregisterReceiver(clockChanges)
         }
     }
-    LaunchedEffect(resumed, reload) {
-        if (resumed) withContext(Dispatchers.IO) { context.refreshWidgetCities(place) }
+    DisposableEffect(prefs) {
+        val listener =
+            SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key != null && cities.any { it.key == key || "bulletin:" + it.key == key })
+                    reload++
+            }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    LaunchedEffect(place, cities, list, resumed) {
-        if (!resumed) return@LaunchedEffect
-        val visibleCities = if (list) cities else listOf(place)
-        val missing = visibleCities.filterNot { forecasts.containsKey(it.key) }
-        loadLocations(missing, context::cache) { key, cached -> forecasts.showCached(key, cached) }
+    fun refreshNow(city: City) {
+        scope.launch {
+            val result =
+                withContext(Dispatchers.IO) {
+                    context.readForecast(city, ForecastTrigger.Manual).also {
+                        context.redrawWidgets()
+                        runCatching { context.updatedBulletin(city) }
+                    }
+                }
+            result.forecast?.let { forecasts[city.key] = it }
+            if (result.offline) {
+                val limited = context.openMeteoPaused()
+                Toast.makeText(
+                        context,
+                        if (limited)
+                            localText(
+                                "天气服务已限流，稍后再试",
+                                "Weather service rate limit reached. Try again later.",
+                            )
+                        else localText("暂时无法刷新，请稍后再试", "Could not refresh. Try again later."),
+                        Toast.LENGTH_SHORT,
+                    )
+                    .show()
+            }
+        }
     }
     val current = forecasts[place.key]
     val localPage = cities.firstOrNull { it.local }
@@ -153,10 +180,10 @@ fun Weather(hinge: FoldingFeature?) {
             while (isActive) {
                 val fresh =
                     withContext(Dispatchers.IO) {
-                        runCatching { context.refresh(place) }.getOrNull() ?: context.cache(place)
+                        context.readForecast(place, ForecastTrigger.Open).forecast
                     }
                 if (fresh != null) forecasts[place.key] = fresh
-                delay(if (fresh == null) 60000 else 900000)
+                delay(900000)
             }
         }
         CompactForecast(place, current, f) {
@@ -220,8 +247,11 @@ fun Weather(hinge: FoldingFeature?) {
                     settled.daylight,
                     settled.current.optInt("cloud_cover", 100) < 92,
                 )
-            Crossfade(transition, animationSpec = tween(680), label = "城市天空") { (scene, day, bright)
-                ->
+            Crossfade(
+                transition,
+                animationSpec = tween(680),
+                label = localText("城市天空", "City sky"),
+            ) { (scene, day, bright) ->
                 SkyBackdrop(
                     scene,
                     day,
@@ -242,20 +272,23 @@ fun Weather(hinge: FoldingFeature?) {
             LaunchedEffect(city, reload, resumed) {
                 if (!resumed) return@LaunchedEffect
                 while (isActive) {
-                    val result = withContext(Dispatchers.IO) { context.refreshOrCached(city) }
+                    val result =
+                        withContext(Dispatchers.IO) {
+                            context.readForecast(city, ForecastTrigger.Open)
+                        }
                     val forecast = result.forecast
                     if (forecast != null) forecasts[city.key] = forecast
-                    error = result.offline || forecast == null || forecast.projected
-                    if (city == context.selected() || !result.offline)
+                    error = result.offline || forecast == null
+                    if (city == context.selected())
                         withContext(Dispatchers.IO) { context.redrawWidgets() }
                     val now = java.time.Instant.now()
                     val boundary = forecast?.nextSolarChange(now)
                     val untilBoundary =
                         boundary?.toEpochMilli()?.minus(now.toEpochMilli()) ?: Long.MAX_VALUE
-                    delay(minOf(if (error) 60000L else 900000L, untilBoundary.coerceAtLeast(1000L)))
+                    delay(minOf(900000L, untilBoundary.coerceAtLeast(1000L)))
                 }
             }
-            if (data == null) ForecastPlaceholder(city, f, hinge, error) { reload++ }
+            if (data == null) ForecastPlaceholder(city, f, hinge, error) { refreshNow(city) }
             else
                 Dashboard(
                     city,
@@ -265,7 +298,7 @@ fun Weather(hinge: FoldingFeature?) {
                     error,
                     mapPlace == city,
                     { mapPlace = if (it) city else null },
-                    { reload++ },
+                    { refreshNow(city) },
                     { details = it },
                     { city ->
                         goLocal = false
@@ -282,7 +315,7 @@ fun Weather(hinge: FoldingFeature?) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            FloatingAction("天气地图", { mapPlace = place }) {
+            FloatingAction(localText("天气地图", "Weather Map"), { mapPlace = place }) {
                 Canvas(Modifier.size(23.dp)) {
                     val path =
                         Path().apply {
@@ -332,7 +365,7 @@ fun Weather(hinge: FoldingFeature?) {
                     Box(
                         Modifier.size(16.dp)
                             .semantics {
-                                contentDescription = city.name
+                                contentDescription = city.displayName
                                 selected = active
                             }
                             .clickable { scope.launch { pager.animateScrollToPage(index) } },
@@ -355,12 +388,12 @@ fun Weather(hinge: FoldingFeature?) {
                     }
                 }
             }
-            FloatingAction("位置列表", { list = true }) { ListGlyph() }
+            FloatingAction(localText("位置列表", "Locations"), { list = true }) { ListGlyph() }
         }
     }
     LaunchedEffect(list, cities, resumed, reload) {
         if (!list || !resumed) return@LaunchedEffect
-        loadLocations(cities, { context.refreshOrCached(it).forecast }) { key, forecast ->
+        loadLocations(cities, context::cache) { key, forecast ->
             if (forecast != null) forecasts[key] = forecast
         }
     }
@@ -409,6 +442,7 @@ fun Weather(hinge: FoldingFeature?) {
                 follow,
                 { on -> if (on) locate() else enableFollow(false) },
                 locationStatus,
+                { refreshNow(place) },
                 {
                     list = false
                     previewEffects = true
@@ -437,7 +471,10 @@ fun Weather(hinge: FoldingFeature?) {
             ) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        "${d.rise.monthValue}月${d.rise.dayOfMonth}日  ${condition(d.code)}",
+                        (if (usesChinese)
+                            "${d.rise.monthValue}月${d.rise.dayOfMonth}日  ${condition(d.code)}"
+                        else
+                            "${d.rise.format(java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.ENGLISH))}  ${condition(d.code)}"),
                         Modifier.padding(start = 22.dp),
                         fontSize = 24.sp,
                     )
@@ -447,8 +484,12 @@ fun Weather(hinge: FoldingFeature?) {
                     )
                     Text(
                         (solarLabel(place, d.rise.toLocalDate().atStartOfDay(current.zone))
-                            ?: "日出 ${clock(d.rise)}     日落 ${clock(d.set)}") +
-                            "     降水概率 ${d.rain}%",
+                            ?: (if (usesChinese) "日出 ${clock(d.rise)}     日落 ${clock(d.set)}"
+                            else "Sunrise ${clock(d.rise)}     Sunset ${clock(d.set)}")) +
+                            (if (d.rain >= 0)
+                                (if (usesChinese) "     降水概率 ${d.rain}%"
+                                else "     Chance ${d.rain}%")
+                            else ""),
                         Modifier.padding(22.dp),
                     )
                 }
@@ -481,6 +522,7 @@ fun Locations(
     follow: Boolean,
     toggle: (Boolean) -> Unit,
     locationStatus: String,
+    refreshCurrent: () -> Unit,
     effects: () -> Unit,
     reorder: (List<City>) -> Unit,
     delete: (City) -> Unit,
@@ -506,17 +548,17 @@ fun Locations(
         hits = emptyList()
         status = ""
         if (query.isNotBlank()) {
-            status = "正在搜索…"
+            status = localText("正在搜索…", "Searching…")
             delay(300)
             try {
                 val q = query.trim()
                 val exact = coordinates(q)
                 val results =
-                    if (exact != null) listOf(exact to "经纬坐标")
+                    if (exact != null) listOf(exact to localText("经纬坐标", "Coordinates"))
                     else {
                         val matches =
                             try {
-                                search(q)
+                                context.search(q)
                             } catch (e: java.io.IOException) {
                                 emptyList()
                             }
@@ -525,11 +567,11 @@ fun Locations(
                     }
                 ensureActive()
                 hits = results
-                status = if (hits.isEmpty()) "未找到城市" else ""
+                status = if (hits.isEmpty()) localText("未找到城市", "No cities found") else ""
             } catch (e: java.io.IOException) {
-                status = "搜索失败，请检查网络"
+                status = localText("搜索失败，请检查网络", "Check your network and try again")
             } catch (e: org.json.JSONException) {
-                status = "搜索服务暂不可用"
+                status = localText("搜索服务暂不可用", "Search unavailable")
             }
         }
     }
@@ -573,7 +615,8 @@ fun Locations(
                 ) {
                     if (collapsed) Spacer(Modifier.width(48.dp))
                     Text(
-                        if (showCloud) "通知" else "天气",
+                        if (showCloud) localText("通知", "Notifications")
+                        else localText("天气", "Weather"),
                         Modifier.weight(1f),
                         fontSize = if (collapsed) 17.sp else 31.sp,
                         textAlign =
@@ -586,7 +629,7 @@ fun Locations(
                             editing = false
                             showCloud = false
                         }) {
-                            Text("完成", color = Color.White)
+                            Text(localText("完成", "Done"), color = Color.White)
                         }
                     else
                         Box {
@@ -597,7 +640,11 @@ fun Locations(
                                 },
                                 Modifier.size(40.dp).glass(),
                             ) {
-                                Icon(Icons.Default.MoreVert, "更多", Modifier.rotate(90f))
+                                Icon(
+                                    Icons.Default.MoreVert,
+                                    localText("更多", "More"),
+                                    Modifier.rotate(90f),
+                                )
                             }
                             DropdownMenu(
                                 menu,
@@ -607,14 +654,23 @@ fun Locations(
                             ) {
                                 if (!tools) {
                                     DropdownMenuItem(
-                                        text = { Text("编辑列表") },
+                                        text = {
+                                            Text(localText("刷新当前地点", "Refresh Current Location"))
+                                        },
+                                        onClick = {
+                                            menu = false
+                                            refreshCurrent()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(localText("编辑列表", "Edit List")) },
                                         onClick = {
                                             menu = false
                                             editing = true
                                         },
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("通知") },
+                                        text = { Text(localText("通知", "Notifications")) },
                                         onClick = {
                                             menu = false
                                             showCloud = true
@@ -622,21 +678,31 @@ fun Locations(
                                     )
                                     HorizontalDividerLine()
                                     DropdownMenuItem(
-                                        text = { Text("摄氏度" + if (mode == 0) " ✓" else "") },
+                                        text = {
+                                            Text(
+                                                localText("摄氏度", "Celsius") +
+                                                    if (mode == 0) " ✓" else ""
+                                            )
+                                        },
                                         onClick = {
                                             selectMode(0)
                                             menu = false
                                         },
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("华氏度" + if (mode == 1) " ✓" else "") },
+                                        text = {
+                                            Text(
+                                                localText("华氏度", "Fahrenheit") +
+                                                    if (mode == 1) " ✓" else ""
+                                            )
+                                        },
                                         onClick = {
                                             selectMode(1)
                                             menu = false
                                         },
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("单位") },
+                                        text = { Text(localText("单位", "Units")) },
                                         onClick = {
                                             menu = false
                                             showUnits = true
@@ -644,16 +710,18 @@ fun Locations(
                                     )
                                     HorizontalDividerLine()
                                     DropdownMenuItem(
-                                        text = { Text("预览与测试  ›") },
+                                        text = {
+                                            Text(localText("预览与测试  ›", "Previews & Tests  ›"))
+                                        },
                                         onClick = { tools = true },
                                     )
                                 } else {
                                     DropdownMenuItem(
-                                        text = { Text("‹  返回") },
+                                        text = { Text(localText("‹  返回", "‹  Back")) },
                                         onClick = { tools = false },
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("天气效果预览") },
+                                        text = { Text(localText("天气效果预览", "Weather Effects")) },
                                         onClick = {
                                             menu = false
                                             effects()
@@ -691,7 +759,7 @@ fun Locations(
                 }
                 if (editing) {
                     Row {
-                        TextButton(locate) { Text("使用我的位置") }
+                        TextButton(locate) { Text(localText("使用我的位置", "Use My Location")) }
                         TextButton({
                             context.startActivity(
                                 Intent(
@@ -700,15 +768,21 @@ fun Locations(
                                 )
                             )
                         }) {
-                            Text("定位权限与精度")
+                            Text(localText("定位权限与精度", "Location Permissions"))
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("自动跟随我的位置")
+                            Text(localText("自动跟随我的位置", "Follow My Location"))
                             Text(
-                                if (follow) locationStatus.ifEmpty { "打开天气或点击组件时定位一次" }
-                                else "已暂停跟随",
+                                if (follow)
+                                    locationStatus.ifEmpty {
+                                        localText(
+                                            "打开天气或点击组件时定位一次",
+                                            "Locate once on opening Weather or tapping a widget",
+                                        )
+                                    }
+                                else localText("已暂停跟随", "Location paused"),
                                 fontSize = 13.sp,
                             )
                         }
@@ -719,12 +793,16 @@ fun Locations(
                 if (status.isNotBlank()) Text(status, Modifier.padding(12.dp))
                 hits.forEach { (city, region) ->
                     TextButton(onClick = { choose(city) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("${city.name}   $region", Modifier.weight(1f))
+                        Text("${city.displayName}   $region", Modifier.weight(1f))
                     }
                 }
                 if (!showCloud && query.isBlank()) {
                     if (searching)
-                        Text("已存位置", Modifier.padding(10.dp), color = Color.White.copy(.7f))
+                        Text(
+                            localText("已存位置", "Saved Locations"),
+                            Modifier.padding(10.dp),
+                            color = Color.White.copy(.7f),
+                        )
                     cities.forEach { city ->
                         if (searching)
                             TextButton({ choose(city) }, Modifier.fillMaxWidth()) {
@@ -735,11 +813,15 @@ fun Locations(
                                 if (editing) {
                                     if (!city.local && cities.firstOrNull { !it.local } != city)
                                         TextButton({ reorder(listOf(city) + (cities - city)) }) {
-                                            Text("置顶", color = Color.White)
+                                            Text(localText("置顶", "Pin"), color = Color.White)
                                         }
                                     if (cities.size > 1 && (!city.local || !follow))
                                         IconButton({ delete(city) }) {
-                                            Icon(Icons.Default.Delete, "删除${city.name}")
+                                            Icon(
+                                                Icons.Default.Delete,
+                                                (if (usesChinese) "删除${city.displayName}"
+                                                else "Remove ${city.displayName}"),
+                                            )
                                         }
                                 }
                             }
@@ -759,7 +841,12 @@ fun Locations(
                     edit,
                     Modifier.weight(1f).onFocusChanged { if (it.isFocused) searching = true },
                     singleLine = true,
-                    placeholder = { Text("搜索城市、地址或经纬度", fontSize = 14.sp) },
+                    placeholder = {
+                        Text(
+                            localText("搜索城市、地址或经纬度", "Search cities, addresses or coordinates"),
+                            fontSize = 14.sp,
+                        )
+                    },
                     leadingIcon = { Icon(Icons.Default.Search, null) },
                     trailingIcon = {
                         IconButton(
@@ -773,11 +860,20 @@ fun Locations(
                                             )
                                     )
                                 } catch (e: ActivityNotFoundException) {
-                                    Toast.makeText(context, "设备未提供语音搜索", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                            context,
+                                            localText("设备未提供语音搜索", "Voice search unavailable"),
+                                            Toast.LENGTH_SHORT,
+                                        )
+                                        .show()
                                 }
                             }
                         ) {
-                            Canvas(Modifier.size(20.dp).semantics { contentDescription = "语音搜索" }) {
+                            Canvas(
+                                Modifier.size(20.dp).semantics {
+                                    contentDescription = localText("语音搜索", "Voice Search")
+                                }
+                            ) {
                                 val stroke = 1.6.dp.toPx()
                                 drawLine(
                                     Color.White,
@@ -819,16 +915,21 @@ fun Locations(
                 )
                 if (searching) {
                     Spacer(Modifier.width(8.dp))
-                    FloatingAction("关闭搜索", { cancelSearch() }) { Icon(Icons.Default.Close, null) }
+                    FloatingAction(localText("关闭搜索", "Close Search"), { cancelSearch() }) {
+                        Icon(Icons.Default.Close, null)
+                    }
                 }
             }
     }
 }
 
-private enum class Gallery(val title: String) {
-    Widgets("桌面小组件"),
-    Rain("小组件降水预览"),
-    Watch("手表预览"),
+private enum class Gallery(private val chinese: String, private val english: String) {
+    Widgets("桌面小组件", "Home Screen Widgets"),
+    Rain("小组件降水预览", "Precipitation Widgets"),
+    Watch("手表预览", "Watch Preview");
+
+    val title
+        get() = localText(chinese, english)
 }
 
 @Composable
@@ -848,7 +949,7 @@ private fun WidgetGallery(
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(page.title, Modifier.weight(1f), fontSize = 24.sp)
-            TextButton(onClick = back) { Text("返回") }
+            TextButton(onClick = back) { Text(localText("返回", "Back")) }
         }
         var style by remember {
             mutableIntStateOf(
@@ -891,17 +992,25 @@ private fun WidgetGallery(
             return@Column
         }
         if (simulate && snapshot == null) {
-            Text("当前城市尚无天气数据")
+            Text(localText("当前城市尚无天气数据", "No forecast for this city yet"))
             return@Column
         }
         Text(
-            if (simulate && style == 0) "仅预览模拟降水，桌面始终显示实况" else "保存设置后，轻触预览添加到桌面",
+            if (simulate && style == 0)
+                localText(
+                    "仅预览模拟降水，桌面始终显示实况",
+                    "Simulated precipitation. Home widgets show actual forecasts.",
+                )
+            else localText("保存设置后，轻触预览添加到桌面", "Save settings, then tap a preview to add it."),
             color = Color.White.copy(.7f),
         )
         if (simulate && previewRain != null && snapshot != null) {
             Spacer(Modifier.height(12.dp))
             ForecastSurface(14.dp, 11.dp) {
-                Text("应用内 · 下一小时降水", fontSize = 13.sp)
+                Text(
+                    localText("应用内 · 下一小时降水", "In app · Next-hour precipitation"),
+                    fontSize = 13.sp,
+                )
                 MinuteChart(previewRain.outlook, snapshot.snowSoon(), false)
             }
         }
@@ -925,7 +1034,15 @@ private fun WidgetGallery(
                                     null,
                                 )
                         )
-                            Toast.makeText(context, "请长按桌面，从小组件列表添加天气", Toast.LENGTH_LONG).show()
+                            Toast.makeText(
+                                    context,
+                                    localText(
+                                        "请长按桌面，从小组件列表添加天气",
+                                        "Touch and hold the home screen, then add Weather from Widgets.",
+                                    ),
+                                    Toast.LENGTH_LONG,
+                                )
+                                .show()
                     }
                 ) {
                     val native = drawContext.canvas.nativeCanvas

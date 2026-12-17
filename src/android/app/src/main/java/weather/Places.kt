@@ -69,7 +69,10 @@ fun PlaceTools(cities: List<City>, edit: (String) -> Unit, merge: (List<City>) -
                                 }
                                 .isSuccess
                         }
-                    status(if (success) "城市已导出" else "导出失败")
+                    status(
+                        if (success) localText("城市已导出", "Cities exported")
+                        else localText("导出失败", "Export failed")
+                    )
                 }
         }
     var link by remember { mutableStateOf(c.store().getString("linked", null)) }
@@ -82,7 +85,10 @@ fun PlaceTools(cities: List<City>, edit: (String) -> Unit, merge: (List<City>) -
                         withContext(Dispatchers.IO) {
                             runCatching { c.readCities(uri) }.getOrNull()
                         }
-                    if (incoming == null) status("无法读取城市文件，最多 50 个城市")
+                    if (incoming == null)
+                        status(
+                            localText("无法读取城市文件，最多 50 个城市", "Cannot read file. Maximum 50 cities.")
+                        )
                     else {
                         if (persist) {
                             runCatching {
@@ -95,7 +101,14 @@ fun PlaceTools(cities: List<City>, edit: (String) -> Unit, merge: (List<City>) -
                                     link = uri.toString()
                                     c.store().edit().putString("linked", link).apply()
                                 }
-                                .onFailure { status("文件提供方不支持持续授权，仅合并本次") }
+                                .onFailure {
+                                    status(
+                                        localText(
+                                            "文件提供方不支持持续授权，仅合并本次",
+                                            "Persistent access unavailable. Merged once.",
+                                        )
+                                    )
+                                }
                         }
                         merge((cities + incoming).distinct())
                     }
@@ -112,24 +125,26 @@ fun PlaceTools(cities: List<City>, edit: (String) -> Unit, merge: (List<City>) -
                         )
                 )
             } catch (_: ActivityNotFoundException) {
-                status("设备未提供语音识别")
+                status(localText("设备未提供语音识别", "Speech recognition unavailable"))
             }
         }) {
-            Text("语音搜索")
+            Text(localText("语音搜索", "Voice Search"))
         }
-        TextButton({ export.launch("天气城市.txt") }) { Text("导出城市") }
+        TextButton({ export.launch(localText("天气城市.txt", "Weather Cities.txt")) }) {
+            Text(localText("导出城市", "Export Cities"))
+        }
         TextButton({
             persist = false
             importList.launch(arrayOf("text/plain"))
         }) {
-            Text("合并城市")
+            Text(localText("合并城市", "Merge Cities"))
         }
         if (link == null)
             TextButton({
                 persist = true
                 importList.launch(arrayOf("text/plain"))
             }) {
-                Text("关联云端城市文件")
+                Text(localText("关联云端城市文件", "Link Cloud File"))
             }
         else
             TextButton({
@@ -142,10 +157,16 @@ fun PlaceTools(cities: List<City>, edit: (String) -> Unit, merge: (List<City>) -
                 link = null
                 c.store().edit().remove("linked").apply()
             }) {
-                Text("停止同步")
+                Text(localText("停止同步", "Stop Syncing"))
             }
     }
-    if (link != null) Text("每次回到前台单向合并文件中的城市，不同步删除或通知设置。")
+    if (link != null)
+        Text(
+            localText(
+                "每次回到前台单向合并文件中的城市，不同步删除或通知设置。",
+                "Merges cities on return. Deletions and notification settings stay local.",
+            )
+        )
 }
 
 fun readPlaces(reader: java.io.Reader): List<City> {
@@ -190,7 +211,13 @@ fun ReadLinkedCities(add: (List<City>) -> Unit) {
                     }
                 if (context.store().getString("linked", null) == path) {
                     if (incoming != null) applyList(incoming)
-                    else Toast.makeText(context, "无法读取关联的城市文件", Toast.LENGTH_SHORT).show()
+                    else
+                        Toast.makeText(
+                                context,
+                                localText("无法读取关联的城市文件", "Cannot read linked file"),
+                                Toast.LENGTH_SHORT,
+                            )
+                            .show()
                 }
             }
         onStopOrDispose { job.cancel() }

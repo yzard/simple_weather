@@ -13,7 +13,16 @@ private val thresholds =
         "sulphur_dioxide" to listOf(0, 150, 500, 650, 800),
         "carbon_monoxide" to listOf(0, 5, 10, 35, 60, 90, 120, 150),
     )
-val chinaLevels = listOf("优", "良", "轻度污染", "中度污染", "重度污染", "严重污染")
+val chinaLevels
+    get() =
+        listOf(
+            localText("优", "Excellent"),
+            localText("良", "Good"),
+            localText("轻度污染", "Light pollution"),
+            localText("中度污染", "Moderate pollution"),
+            localText("重度污染", "Heavy pollution"),
+            localText("严重污染", "Severe pollution"),
+        )
 
 fun Forecast.chinaAir() = zone.id in setOf("Asia/Shanghai", "Asia/Urumqi", "Asia/Chongqing", "PRC")
 

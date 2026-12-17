@@ -58,30 +58,6 @@ internal object WidgetClock {
     }
 }
 
-internal suspend fun Context.refreshWidgetCities(skip: City?) = coroutineScope {
-    val places = weatherWidgetIds().map { widgetPlace(it) }.distinctBy { it.key }
-    if (places.isEmpty()) {
-        WidgetClock.schedule(this@refreshWidgetCities, false, null)
-        return@coroutineScope
-    }
-    val targets = places.filter { it.key != skip?.key }
-    if (targets.isEmpty()) return@coroutineScope
-    targets
-        .map { city ->
-            async(Dispatchers.IO) {
-                runCatching { refresh(city) }
-                    .onFailure {
-                        android.util.Log.w(
-                            "WeatherRefresh",
-                            "Widget request failed: ${it.javaClass.simpleName}",
-                        )
-                    }
-            }
-        }
-        .awaitAll()
-    redrawWidgets()
-}
-
 class WidgetWakeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
@@ -89,6 +65,7 @@ class WidgetWakeReceiver : BroadcastReceiver() {
             Intent.ACTION_USER_PRESENT,
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_LOCALE_CHANGED,
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED,
             WidgetClock.SOLAR_CHANGE -> Unit
@@ -98,7 +75,12 @@ class WidgetWakeReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                context.applicationContext.refreshWidgetCities(null)
+                if (
+                    intent.action == Intent.ACTION_BOOT_COMPLETED ||
+                        intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
+                )
+                    context.scheduleForecasts()
+                context.applicationContext.redrawWidgets()
             } finally {
                 pending.finish()
             }

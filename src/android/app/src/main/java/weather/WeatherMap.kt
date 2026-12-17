@@ -27,12 +27,20 @@ import kotlin.math.*
 import kotlinx.coroutines.*
 import org.json.JSONArray
 
-enum class Layer(val title: String, val field: String, val unit: String) {
-    Rain("降水", "precipitation", "mm"),
-    Wind("风", "wind_speed_10m", "km/h"),
-    Heat("气温", "temperature_2m", "°C"),
-    Air("空气质量", "us_aqi", "AQI"),
-    Dust("PM2.5", "pm2_5", "µg/m³");
+enum class Layer(
+    private val chinese: String,
+    private val english: String,
+    val field: String,
+    val unit: String,
+) {
+    Rain("降水", "Precipitation", "precipitation", "mm"),
+    Wind("风", "Wind", "wind_speed_10m", "km/h"),
+    Heat("气温", "Temperature", "temperature_2m", "°C"),
+    Air("空气质量", "Air Quality", "us_aqi", "AQI"),
+    Dust("PM2.5", "PM2.5", "pm2_5", "µg/m³");
+
+    val title
+        get() = localText(chinese, english)
 
     val pollution
         get() = this == Air || this == Dust
@@ -283,7 +291,7 @@ fun WeatherMap(
     var minute by remember(region) { mutableIntStateOf(0) }
     var radarFailed by remember(region, retry) { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(Instant.now().epochSecond) }
-    val location = City("地图中心", latitude(region.y), longitude(region.x))
+    val location = City(localText("地图中心", "Map Center"), latitude(region.y), longitude(region.x))
     LaunchedEffect(radar, region, retry) {
         while (radar) {
             delay(400)
@@ -330,11 +338,11 @@ fun WeatherMap(
             } else index = (index + 1) % frames.size
         }
     }
-    LaunchedEffect(region, retry, factor) {
+    LaunchedEffect(region, retry, factor, full) {
         delay(350)
         baseError = false
         val tiles =
-            runCatching { vectorMap(cache, region.x, region.y, factor) }
+            runCatching { vectorMap(cache, region.x, region.y, factor, full || retry > 0) }
                 .onFailure { failure ->
                     if (failure is CancellationException) throw failure
                     android.util.Log.w(
@@ -345,6 +353,7 @@ fun WeatherMap(
                 .getOrNull()
         if (!full) awaitForecastIdle(scrolling)
         vectors = tiles
+        if (tiles == null && !full && retry == 0) return@LaunchedEffect
         if (tiles == null) {
             val fallback = runCatching { baseMap(region, cache, factor) }.getOrNull()
             if (!full) awaitForecastIdle(scrolling)
@@ -356,12 +365,36 @@ fun WeatherMap(
                 "Vector tiles ready at level ${7 + factor.countTrailingZeroBits()}",
             )
     }
-    LaunchedEffect(region, layer.pollution, retry, data.updated, factor) {
+    LaunchedEffect(region, layer.pollution, retry, data.updated, factor, full) {
         if (points != null) return@LaunchedEffect
         delay(450)
         val result =
             withContext(Dispatchers.IO) {
-                val rows = runCatching { region.load(layer.pollution, factor) }.getOrNull()
+                // A preview represents 81 points. Reuse a recent explicit map lookup.
+                val preview = java.io.File(cache, "map-grid-${place.key}-${layer.pollution}.json")
+                val atHome = region == home && factor == 1
+                val rows =
+                    runCatching {
+                            val cached =
+                                if (
+                                    atHome &&
+                                        retry == 0 &&
+                                        preview.isFile &&
+                                        System.currentTimeMillis() - preview.lastModified() in
+                                            0 until HOUR_MS
+                                )
+                                    runCatching { JSONArray(preview.readText()) }
+                                        .getOrNull()
+                                        ?.takeIf { it.length() == side * side }
+                                else null
+                            cached
+                                ?: if (full || retry > 0)
+                                    region.load(layer.pollution, factor).also {
+                                        if (atHome) runCatching { preview.writeText(it.toString()) }
+                                    }
+                                else null
+                        }
+                        .getOrNull()
                 if (layer.pollution && data.chinaAir() && rows != null)
                     for (i in 0 until rows.length()) {
                         val current = rows.getJSONObject(i).getJSONObject("current")
@@ -371,7 +404,7 @@ fun WeatherMap(
             }
         if (!full) awaitForecastIdle(scrolling)
         if (layer.pollution) pollution = result else weather = result
-        error = result == null
+        error = result == null && (full || retry > 0)
     }
     LaunchedEffect(playing, radar) {
         if (radar) return@LaunchedEffect
@@ -466,7 +499,10 @@ fun WeatherMap(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "${auto.title}地图",
+                        if (points == null)
+                            (if (usesChinese) "${auto.title}地图 · 点按加载图层"
+                            else "${auto.title} Map · Tap to load")
+                        else (if (usesChinese) "${auto.title}地图" else "${auto.title} Map"),
                         Modifier.weight(1f),
                         fontSize = 12.sp,
                         color = Color.White.copy(.78f),
@@ -475,12 +511,12 @@ fun WeatherMap(
                 }
             val drift =
                 if (layer == Layer.Wind && traces.isNotEmpty())
-                    rememberInfiniteTransition(label = "风向")
+                    rememberInfiniteTransition(label = localText("风向", "Direction"))
                         .animateFloat(
                             0f,
                             1f,
                             infiniteRepeatable(tween(2250, easing = LinearEasing)),
-                            label = "风场",
+                            label = localText("风场", "Wind Field"),
                         )
                 else null
             val area =
@@ -654,7 +690,7 @@ fun WeatherMap(
                                 p.color = android.graphics.Color.WHITE
                                 canvas.drawText(label, px, py - (p.ascent() + p.descent()) / 2, p)
                                 p.setShadowLayer(3f, 0f, 1f, 0xff10121a.toInt())
-                                canvas.drawText(city.name, px, py + radius * 2.35f, p)
+                                canvas.drawText(city.displayName, px, py + radius * 2.35f, p)
                                 p.clearShadowLayer()
                             }
                         }
@@ -775,7 +811,7 @@ fun WeatherMap(
                 }
                 if ((if (radar) radarFailed else error) || baseError)
                     TextButton(onClick = { retry++ }, modifier = Modifier.align(Alignment.Center)) {
-                        Text("地图加载失败，重试")
+                        Text(localText("地图加载失败，重试", "Map unavailable. Retry"))
                     }
                 if (hasMap || points != null) {
                     val metric = if (layer == Layer.Rain) Layer.Heat.field else field
@@ -812,7 +848,8 @@ fun WeatherMap(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        if (wind && large) Text("风", fontSize = 9.sp, lineHeight = 10.sp)
+                        if (wind && large)
+                            Text(localText("风", "Wind"), fontSize = 9.sp, lineHeight = 10.sp)
                         Text(
                             value.substringBefore(" "),
                             fontSize = if (large) 18.sp else 13.sp,
@@ -833,7 +870,7 @@ fun WeatherMap(
                 }
                 if (expanded) {
                     Column(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(11.dp)) {
-                        FloatingAction("关闭地图", { setMap(false) }) {
+                        FloatingAction(localText("关闭地图", "Close Map"), { setMap(false) }) {
                             Icon(Icons.Default.Close, null)
                         }
                         Spacer(Modifier.height(7.dp))
@@ -878,7 +915,8 @@ fun WeatherMap(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    if (radar) "实况雷达" else layer.title + "预报",
+                                    if (radar) localText("实况雷达", "Live Radar")
+                                    else layer.title + localText("预报", "Forecast"),
                                     Modifier.weight(1f),
                                     fontSize = 14.sp,
                                 )
@@ -889,7 +927,10 @@ fun WeatherMap(
                                         requestFuture = true
                                         minute = 0
                                     }) {
-                                        Text("1小时", color = if (radar) Color.Cyan else Color.White)
+                                        Text(
+                                            localText("1小时", "1 hr"),
+                                            color = if (radar) Color.Cyan else Color.White,
+                                        )
                                     }
                                     TextButton({
                                         radar = false
@@ -897,7 +938,7 @@ fun WeatherMap(
                                         hour = 0
                                     }) {
                                         Text(
-                                            "12小时",
+                                            localText("12小时", "12 hr"),
                                             color = if (!radar) Color.Cyan else Color.White,
                                         )
                                     }
@@ -906,12 +947,20 @@ fun WeatherMap(
                             if (radar)
                                 Text(
                                     when {
-                                        covered == false -> "中心无雷达覆盖"
-                                        radarFailed -> "雷达资料暂不可用"
-                                        future -> "降水外推 · 边缘可能缺测"
-                                        frameTime == 0L -> "读取雷达…"
-                                        now - frameTime > 1500 -> "历史帧 · 资料延迟"
-                                        else -> "雷达观测 · ${(now-frameTime)/60} 分钟前"
+                                        covered == false ->
+                                            localText("中心无雷达覆盖", "No radar coverage here")
+                                        radarFailed -> localText("雷达资料暂不可用", "Radar unavailable")
+                                        future ->
+                                            localText(
+                                                "降水外推 · 边缘可能缺测",
+                                                "Extrapolated · Coverage varies",
+                                            )
+                                        frameTime == 0L -> localText("读取雷达…", "Loading radar…")
+                                        now - frameTime > 1500 ->
+                                            localText("历史帧 · 资料延迟", "Past frame · Delayed")
+                                        else ->
+                                            (if (usesChinese) "雷达观测 · ${(now-frameTime)/60} 分钟前"
+                                            else "Radar · ${(now-frameTime)/60} min ago")
                                     },
                                     fontSize = 12.sp,
                                 )
@@ -919,7 +968,10 @@ fun WeatherMap(
                                 if (frames.size > 1)
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         TextButton({ playing = !playing }) {
-                                            Text(if (playing) "暂停" else "播放")
+                                            Text(
+                                                if (playing) localText("暂停", "Pause")
+                                                else localText("播放", "Play")
+                                            )
                                         }
                                         Slider(
                                             if (future) minute.toFloat() else index.toFloat(),
@@ -934,7 +986,8 @@ fun WeatherMap(
                                                     else frames.lastIndex.toFloat()),
                                         )
                                         Text(
-                                            if (future) "+$minute 分"
+                                            if (future)
+                                                (if (usesChinese) "+$minute 分" else "+$minute min")
                                             else
                                                 clock(
                                                     LocalDateTime.ofInstant(
@@ -949,14 +1002,20 @@ fun WeatherMap(
                                                 playing = false
                                                 minute = 0
                                             }) {
-                                                Text(if (future) "实况" else "外推")
+                                                Text(
+                                                    if (future) localText("实况", "Live")
+                                                    else localText("外推", "Estimate")
+                                                )
                                             }
                                     }
                             }
                             if (expanded && !radar && layer.timeline > 0)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     TextButton(onClick = { playing = !playing }) {
-                                        Text(if (playing) "暂停" else "播放")
+                                        Text(
+                                            if (playing) localText("暂停", "Pause")
+                                            else localText("播放", "Play")
+                                        )
                                     }
                                     Slider(
                                         hour.toFloat(),
@@ -975,7 +1034,7 @@ fun WeatherMap(
                                             ),
                                     )
                                     Text(
-                                        if (hour == 0) "当前"
+                                        if (hour == 0) localText("当前", "Now")
                                         else
                                             data.updated
                                                 .atZone(data.zone)
@@ -1014,18 +1073,18 @@ fun WeatherMap(
     pinChoice?.let { city ->
         AlertDialog(
             onDismissRequest = { pinChoice = null },
-            title = { Text("收藏此位置？") },
-            text = { Text(city.name) },
+            title = { Text(localText("收藏此位置？", "Save this location?")) },
+            text = { Text(city.displayName) },
             confirmButton = {
                 TextButton({
                     pinChoice = null
                     setMap(false)
                     choose(city)
                 }) {
-                    Text("收藏")
+                    Text(localText("收藏", "Save"))
                 }
             },
-            dismissButton = { TextButton({ pinChoice = null }) { Text("取消") } },
+            dismissButton = { TextButton({ pinChoice = null }) { Text(localText("取消", "Cancel")) } },
         )
     }
     GlassCard { panel(false) }

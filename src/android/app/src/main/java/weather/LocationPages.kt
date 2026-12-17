@@ -41,6 +41,19 @@ fun Context.saveLocation(pages: List<City>, previous: City?, next: City) {
         }
         if (!shared) {
             edit.remove(previous.key).remove("seen:" + previous.key)
+            java.io.File(cacheDir, "cap-${previous.key}.json").delete()
+            for (air in listOf(true, false)) java.io
+                .File(cacheDir, "map-grid-${previous.key}-$air.json")
+                .delete()
+            for (prefix in
+                listOf(
+                    "air:",
+                    "zone:",
+                    "country:",
+                    "bulletin:",
+                    "forecast.last:",
+                    "met.expires:",
+                )) edit.remove(prefix + previous.key)
             prefs.all.forEach { (key, value) ->
                 if (key.startsWith("widget:") && value == previous.key)
                     edit.putString(key, next.key)
@@ -69,7 +82,8 @@ fun rememberLocationRequest(
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             val granted = context.locationAccess() != LocationAccess.None
             setEnabled(granted)
-            if (granted) retry++ else report("未获得定位权限，可继续使用固定城市")
+            if (granted) retry++
+            else report(localText("未获得定位权限，可继续使用固定城市", "Location denied. Saved cities still work."))
         }
     val request: () -> Unit = {
         if (context.locationAccess() != LocationAccess.None) {
@@ -97,10 +111,15 @@ fun rememberLocationRequest(
                 if (!enabled || access == LocationAccess.None) return@launch
                 val stored = context.saved().firstOrNull { it.local }
                 if (stored != null && stored != place) accept(stored)
-                report("正在定位…")
+                report(localText("正在定位…", "Locating…"))
                 val city = context.oneFix(access)
                 if (city == null) {
-                    report("暂时无法定位，显示上次位置或固定城市")
+                    report(
+                        localText(
+                            "暂时无法定位，显示上次位置或固定城市",
+                            "Location unavailable. Showing a saved place.",
+                        )
+                    )
                     return@launch
                 }
                 report("")
@@ -120,13 +139,16 @@ fun rememberLocationRequest(
 }
 
 fun Context.resolveDistrict(city: City): String? {
-    if (!city.local) return city.name
+    if (!city.local) return city.displayName
     val cached = widgetTitle(city)
-    if (cached != "定位中…") return cached
+    if (cached != localText("定位中…", "Locating…")) return cached
     if (!Geocoder.isPresent()) return null
     val name =
         try {
             val address = Geocoder(this).getFromLocation(city.lat, city.lon, 1)?.firstOrNull()
+            address?.countryCode?.let {
+                store().edit().putString("country:" + city.key, it).apply()
+            }
             listOf(
                     address?.subLocality,
                     address?.locality,
@@ -140,7 +162,12 @@ fun Context.resolveDistrict(city: City): String? {
             null
         }
     if (name != null && city in saved()) {
-        store().edit().putString("district.key", city.key).putString("district.name", name).apply()
+        store()
+            .edit()
+            .putString("district.key", city.key)
+            .putString("district.name", name)
+            .putString("district.locale", weatherLanguage)
+            .apply()
         return name
     }
     return null
@@ -148,14 +175,14 @@ fun Context.resolveDistrict(city: City): String? {
 
 @Composable
 fun district(city: City): String {
-    if (!city.local) return city.name
+    if (!city.local) return city.displayName
     val context = LocalContext.current
     val label by
         produceState(context.widgetTitle(city), city) {
             value = context.widgetTitle(city)
-            if (value == "定位中…") {
+            if (value == localText("定位中…", "Locating…")) {
                 val name = withContext(Dispatchers.IO) { context.resolveDistrict(city) }
-                value = name ?: "附近"
+                value = name ?: localText("附近", "Nearby")
                 if (name != null) withContext(Dispatchers.IO) { context.redrawWidgets() }
             }
         }

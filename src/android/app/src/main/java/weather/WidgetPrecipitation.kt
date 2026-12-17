@@ -20,11 +20,13 @@ fun widgetPrecipitation(
     val change = if (outlook.wet) outlook.change else first.takeIf { it >= 0 }
     val summary =
         when {
-            first < 0 -> "预计降水减弱"
-            change == null -> "降水持续一小时"
+            first < 0 -> localText("预计降水减弱", "Precip. easing")
+            change == null -> localText("降水持续一小时", "Precip. for 1 hr")
             else -> {
                 val time = Instant.ofEpochSecond(outlook.start + 60L * change).atZone(zone)
-                clock(time.toLocalDateTime()) + if (outlook.wet) " 左右停" else " 起有降水"
+                val at = clock(time.toLocalDateTime())
+                if (outlook.wet) localText("$at 左右停", "Ends ~$at")
+                else localText("$at 起有降水", "Starts ~$at")
             }
         }
     val total = rates.sum() / 60

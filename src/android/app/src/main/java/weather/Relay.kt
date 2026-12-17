@@ -119,7 +119,7 @@ private fun poll(base: String, token: String, request: JSONObject): JSONObject {
         connection.setRequestProperty("Authorization", "Bearer $token")
         connection.setRequestProperty("Content-Type", "application/json")
         connection.outputStream.use { it.write(request.toString().toByteArray()) }
-        if (connection.responseCode == 403) throw SecurityException("未配对")
+        if (connection.responseCode == 403) throw SecurityException(localText("未配对", "Not paired"))
         checkResponse(connection.responseCode)
         return connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
     } finally {
@@ -139,10 +139,10 @@ fun CloudSettings() {
     var status by remember { mutableStateOf("") }
     var address by remember { mutableStateOf(context.savedRelay()) }
     val base = relayBaseUrl(address)
-    val busy = status == "正在验证…"
+    val busy = status == localText("正在验证…", "Verifying…")
     val secret = remember(base) { base?.let { context.installKey(it) } }
     Column(Modifier.fillMaxWidth()) {
-        Text("公网天气推送", fontSize = 21.sp)
+        Text(localText("公网天气推送", "Weather Relay"), fontSize = 21.sp)
         OutlinedTextField(
             address,
             {
@@ -150,7 +150,7 @@ fun CloudSettings() {
                 status = ""
             },
             Modifier.fillMaxWidth(),
-            label = { Text("中继地址 · Base URL") },
+            label = { Text(localText("中继地址 · Base URL", "Relay Base URL")) },
             enabled = !enabled && !busy,
             singleLine = true,
             isError = base == null,
@@ -163,25 +163,37 @@ fun CloudSettings() {
                 },
                 enabled = !busy,
             ) {
-                Text("恢复默认地址")
+                Text(localText("恢复默认地址", "Restore Default"))
             }
         if (secret == null || base == null) {
-            Text("请输入 HTTPS 基础地址，不含接口名、查询参数或账号。", color = MaterialTheme.colorScheme.error)
+            Text(
+                localText(
+                    "请输入 HTTPS 基础地址，不含接口名、查询参数或账号。",
+                    "Enter an HTTPS base URL without an endpoint, query or credentials.",
+                ),
+                color = MaterialTheme.colorScheme.error,
+            )
             return@Column
         }
-        Text("设备指纹", fontSize = 13.sp)
+        Text(localText("设备指纹", "Device Fingerprint"), fontSize = 13.sp)
         Text(secret.sha256(), fontSize = 12.sp)
-        Text("在中继授权此指纹后连接。仅向所选中继发送已订阅城市的坐标和提醒类型。保持常驻通知会增加耗电。", fontSize = 14.sp)
+        Text(
+            localText(
+                "在中继授权此指纹后连接。仅向所选中继发送已订阅城市的坐标和提醒类型。保持常驻通知会增加耗电。",
+                "Authorize this fingerprint on your relay. Only subscribed coordinates and alert types are sent. Continuous monitoring uses more battery.",
+            ),
+            fontSize = 14.sp,
+        )
         TextButton(
             {
                 if (enabled) {
                     context.store().edit().putBoolean("cloud", false).apply()
                     context.updateWatch()
                     enabled = false
-                    status = "已断开"
+                    status = localText("已断开", "Disconnected")
                 } else
                     scope.launch {
-                        status = "正在验证…"
+                        status = localText("正在验证…", "Verifying…")
                         val reply =
                             withContext(Dispatchers.IO) {
                                 try {
@@ -196,17 +208,18 @@ fun CloudSettings() {
                                                 .put("rain", false)
                                                 .put("sample", ""),
                                         )
-                                    if (result.optBoolean("paired")) "已连接" else "中继响应异常"
+                                    if (result.optBoolean("paired")) localText("已连接", "Connected")
+                                    else localText("中继响应异常", "Invalid relay response")
                                 } catch (_: SecurityException) {
-                                    "设备尚未授权"
+                                    localText("设备尚未授权", "Device not authorized")
                                 } catch (_: IOException) {
-                                    "连接失败"
+                                    localText("连接失败", "Connection failed")
                                 } catch (_: JSONException) {
-                                    "中继响应异常"
+                                    localText("中继响应异常", "Invalid relay response")
                                 }
                             }
                         status = reply
-                        if (reply == "已连接") {
+                        if (reply == localText("已连接", "Connected")) {
                             enabled = true
                             context
                                 .store()
@@ -220,10 +233,18 @@ fun CloudSettings() {
             },
             enabled = !busy,
         ) {
-            Text(if (enabled) "断开公网中继" else "连接公网中继")
+            Text(
+                if (enabled) localText("断开公网中继", "Disconnect Relay")
+                else localText("连接公网中继", "Connect Relay")
+            )
         }
         if (status.isNotEmpty()) Text(status)
-        Text("在城市页面的气象预警设置中开启降水或预警通知。强行停止后需重新打开天气。")
+        Text(
+            localText(
+                "在城市页面的气象预警设置中开启降水或预警通知。强行停止后需重新打开天气。",
+                "Enable precipitation or weather alerts for a city. Reopen Weather after a force stop.",
+            )
+        )
         TextButton(
             onClick = {
                 val channel = if (enabled) STATE else WATCH
@@ -231,7 +252,8 @@ fun CloudSettings() {
                 manager.createNotificationChannel(
                     NotificationChannel(
                         channel,
-                        if (enabled) "实时监测" else "监测状态",
+                        if (enabled) localText("实时监测", "Live Monitoring")
+                        else localText("监测状态", "Monitoring Status"),
                         NotificationManager.IMPORTANCE_LOW,
                     )
                 )
@@ -242,9 +264,14 @@ fun CloudSettings() {
                 )
             }
         ) {
-            Text("管理常驻通知")
+            Text(localText("管理常驻通知", "Manage Status Notification"))
         }
-        Text("仅关闭此类别即可隐藏运行状态，降水和气象预警仍可单独接收。")
+        Text(
+            localText(
+                "仅关闭此类别即可隐藏运行状态，降水和气象预警仍可单独接收。",
+                "Hide this channel to keep only precipitation and weather warnings.",
+            )
+        )
     }
 }
 
@@ -256,7 +283,7 @@ class DeliveryService : Service() {
 
     private fun status(text: String) =
         Notification.Builder(this, STATE)
-            .setContentTitle("天气提醒")
+            .setContentTitle(localText("天气提醒", "Weather Notifications"))
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -274,9 +301,13 @@ class DeliveryService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         manager.createNotificationChannel(
-            NotificationChannel(STATE, "实时监测", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(
+                STATE,
+                localText("实时监测", "Live Monitoring"),
+                NotificationManager.IMPORTANCE_LOW,
+            )
         )
-        startForeground(LIVE_ID, status("后台服务运行中"))
+        startForeground(LIVE_ID, status(localText("后台服务运行中", "Background service running")))
         scope.coroutineContext.cancelChildren()
         val config =
             try {
@@ -328,7 +359,10 @@ class DeliveryService : Service() {
                 } catch (_: JSONException) {
                     null
                 } catch (_: SecurityException) {
-                    android.util.Log.w("DeliveryService", "配对已失效，请重新授权")
+                    android.util.Log.w(
+                        "DeliveryService",
+                        localText("配对已失效，请重新授权", "Pairing expired. Authorize again."),
+                    )
                     delay(60000)
                     null
                 }
@@ -369,9 +403,9 @@ class DeliveryService : Service() {
     private fun showTest(place: City, type: String) {
         val (id, label) =
             when (type) {
-                "rain_start" -> 3151 to "降雨开始"
-                "rain_end" -> 3152 to "降雨结束"
-                "warning" -> 3153 to "极端天气预警"
+                "rain_start" -> 3151 to localText("降雨开始", "Rain starts")
+                "rain_end" -> 3152 to localText("降雨结束", "Rain ends")
+                "warning" -> 3153 to localText("极端天气预警", "Severe Weather Alert")
                 else -> return
             }
         if (
@@ -384,7 +418,8 @@ class DeliveryService : Service() {
         manager.createNotificationChannel(
             NotificationChannel(
                 channel,
-                if (id == 3153) "气象预警" else "降水开始和结束",
+                if (id == 3153) localText("气象预警", "Weather Alerts")
+                else localText("降水开始和结束", "Precipitation Starts and Stops"),
                 NotificationManager.IMPORTANCE_HIGH,
             )
         )
@@ -393,8 +428,8 @@ class DeliveryService : Service() {
             id,
             Notification.Builder(this, channel)
                 .setSmallIcon(android.R.drawable.ic_menu_compass)
-                .setContentTitle("【测试】" + place.name + " · " + label)
-                .setContentText("公网链路测试 · 非真实天气事件")
+                .setContentTitle(localText("【测试】", "[Test] ") + place.displayName + " · " + label)
+                .setContentText(localText("公网链路测试 · 非真实天气事件", "Relay test · Simulated event"))
                 .setTimeoutAfter(120000)
                 .setAutoCancel(true)
                 .setContentIntent(
@@ -426,7 +461,7 @@ class RefreshReceiver : BroadcastReceiver() {
                 when (intent.getStringExtra("kind")) {
                     "weather" ->
                         if (context.subscribed(place))
-                            context.sendNotices(place, bulletin(place).signals)
+                            context.sendNotices(place, context.updatedBulletin(place).signals)
                     "rain" ->
                         if (context.rainOn(place)) {
                             val result = outlook(place)

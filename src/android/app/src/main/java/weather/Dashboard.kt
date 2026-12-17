@@ -21,6 +21,7 @@ import androidx.window.layout.FoldingFeature
 import kotlin.math.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -43,14 +44,17 @@ fun Dashboard(
         remember(primary, secondary) {
             { primary.isScrollInProgress || secondary.isScrollInProgress }
         }
+    val context = androidx.compose.ui.platform.LocalContext.current
     var air by remember(place) { mutableStateOf<Pair<Int, Double>?>(null) }
     LaunchedEffect(place, data) {
         val result =
             withContext(Dispatchers.IO) {
                 runCatching {
-                        val url =
-                            "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${place.lat}&longitude=${place.lon}&current=$AIR_FIELDS"
-                        val result = JSONObject(fetch(url)).getJSONObject("current")
+                        val saved =
+                            context.store().getString("air:" + place.key, null)
+                                ?: return@runCatching null
+                        if (data.norway || data.age() > 120) return@runCatching null
+                        val result = JSONObject(saved)
                         (if (data.chinaAir()) chinaIndex(result, -1) ?: return@runCatching null
                         else result.getInt("us_aqi")) to result.getDouble("pm2_5")
                     }
@@ -59,17 +63,12 @@ fun Dashboard(
         awaitForecastIdle(scrolling)
         air = result
     }
-    val context = androidx.compose.ui.platform.LocalContext.current
     var report by remember(place) { mutableStateOf<Bulletin?>(null) }
     var loadingAlerts by remember(place) { mutableStateOf(true) }
-    var attempts by remember(place) { mutableIntStateOf(0) }
-    LaunchedEffect(place, data, attempts) {
-        loadingAlerts = true
-        val incoming = runCatching { bulletin(place) }.getOrNull()
-        kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        report = incoming
+    val alertScope = rememberCoroutineScope()
+    LaunchedEffect(place, data) {
+        report = context.storedBulletin(place)
         loadingAlerts = false
-        if (incoming != null) context.sendNotices(place, incoming.signals)
     }
     var wet by remember(place, data.updated) { mutableStateOf(showRainForecast(data.code, null)) }
     val alerts: @Composable () -> Unit = {
@@ -80,7 +79,14 @@ fun Dashboard(
             loadingAlerts,
             wet && !report?.signals.isNullOrEmpty(),
         ) {
-            attempts++
+            alertScope.launch {
+                loadingAlerts = true
+                val incoming = runCatching { context.updatedBulletin(place) }.getOrNull()
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                report = incoming
+                loadingAlerts = false
+                if (incoming != null) context.sendNotices(place, incoming.signals)
+            }
         }
     }
     val today = data.days.first()
@@ -92,11 +98,24 @@ fun Dashboard(
                 val cn = data.chinaAir()
                 val level =
                     if (cn) chinaLevels[airLevel(aqi)]
-                    else listOf("优", "良", "敏感人群不健康", "不健康", "非常不健康", "危险")[airLevel(aqi)]
+                    else
+                        listOf(
+                            localText("优", "Excellent"),
+                            localText("良", "Good"),
+                            localText("敏感人群不健康", "Unhealthy for sensitive groups"),
+                            localText("不健康", "Unhealthy"),
+                            localText("非常不健康", "Very unhealthy"),
+                            localText("危险", "Hazardous"),
+                        )[airLevel(aqi)]
                 var expanded by remember(place) { mutableStateOf(false) }
-                FoldingSurface(14.dp, 8.dp, true, "空气质量", null) {
+                FoldingSurface(14.dp, 8.dp, true, localText("空气质量", "Air Quality"), null) {
                     Column(Modifier.fillMaxWidth().clickable { expanded = !expanded }) {
-                        if (!cn) Text("空气质量", fontSize = 12.sp, color = Color.White.copy(.65f))
+                        if (!cn)
+                            Text(
+                                localText("空气质量", "Air Quality"),
+                                fontSize = 12.sp,
+                                color = Color.White.copy(.65f),
+                            )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 "$aqi - $level",
@@ -104,7 +123,8 @@ fun Dashboard(
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
-                            if (expanded) Text("收起", color = Color.White.copy(.65f))
+                            if (expanded)
+                                Text(localText("收起", "Collapse"), color = Color.White.copy(.65f))
                         }
                         Canvas(Modifier.fillMaxWidth().height(24.dp)) {
                             val colors =
@@ -129,13 +149,16 @@ fun Dashboard(
                             drawCircle(Color.White, 3.5.dp.toPx(), point)
                         }
                         Text(
-                            "当前空气质量指数（" + (if (cn) "中国" else "美国") + "）为 $aqi。",
+                            localText("当前空气质量指数（", "Current AQI (") +
+                                (if (cn) localText("中国", "CN") else localText("美国", "US")) +
+                                (if (usesChinese) "）为 $aqi。" else ") is $aqi."),
                             fontSize = 13.sp,
                             lineHeight = 17.sp,
                         )
                         if (expanded)
                             Text(
-                                "CAMS 模型估算  ·  PM2.5  $particles µg/m³",
+                                (if (usesChinese) "CAMS 模型估算  ·  PM2.5  $particles µg/m³"
+                                else "CAMS estimate · PM2.5  $particles µg/m³"),
                                 fontSize = 12.sp,
                                 color = Color.White.copy(.7f),
                             )
@@ -145,15 +168,31 @@ fun Dashboard(
             }
     }
     val header: @Composable (Boolean) -> Unit = { wide ->
+        if (data.norway)
+            Text(
+                (if (usesChinese) "MET Norway · 备用预报 · ${data.zone.id} · 高低温按可用时段估算"
+                else "MET Norway · Backup · ${data.zone.id} · Estimated highs and lows"),
+                fontSize = 12.sp,
+            )
         if (error || data.age() > 90)
             TextButton(onClick = refresh) {
-                Text("缓存 · ${clock(data.updated)}   重试", color = Color.White)
+                Text(
+                    (if (usesChinese) "缓存 · ${clock(data.updated)}   重试"
+                    else "Saved · ${clock(data.updated)}   Retry"),
+                    color = Color.White,
+                )
             }
         CardSplash(data.scene())
 
         RainCard(place, data, { wet = it }, if (report?.signals.isNullOrEmpty()) null else alerts)
         if (data.chinaAir()) airCard()
-        FoldingSurface(0.dp, 7.dp, true, "逐小时预报", { ModeSwitch(mode) { mode = it } }) {
+        FoldingSurface(
+            0.dp,
+            7.dp,
+            true,
+            localText("逐小时预报", "Hourly Forecast"),
+            { ModeSwitch(mode) { mode = it } },
+        ) {
             ForecastPanel(data, f, mode) { mode = it }
         }
         if (wide)
@@ -196,7 +235,7 @@ fun Dashboard(
         var retry by remember(place) { mutableIntStateOf(0) }
         LaunchedEffect(place, retry) {
             climateError = false
-            val result = runCatching { loadClimate(context, place) }.getOrNull()
+            val result = runCatching { loadClimate(context, place, retry > 0) }.getOrNull()
             awaitForecastIdle(scrolling)
             climate = result
             climateError = result == null
@@ -211,57 +250,89 @@ fun Dashboard(
                     remember(place, today) {
                             solarLabel(place, today.rise.toLocalDate().atStartOfDay(data.zone))
                         }
-                        ?.let { Triple("日照", it, "当地太阳周期") }
+                        ?.let {
+                            Triple(
+                                localText("日照", "Daylight"),
+                                it,
+                                localText("当地太阳周期", "Local solar cycle"),
+                            )
+                        }
                         ?: if (data.daylight)
-                            Triple("日落", clock(today.set), "日出  ${clock(today.rise)}")
+                            Triple(
+                                localText("日落", "Sunset"),
+                                clock(today.set),
+                                (if (usesChinese) "日出  ${clock(today.rise)}"
+                                else "Sunrise  ${clock(today.rise)}"),
+                            )
                         else
                             Triple(
-                                "日出",
+                                localText("日出", "Sunrise"),
                                 clock(
                                     if (data.displayTime > today.set)
                                         data.days.getOrNull(1)?.rise ?: today.rise
                                     else today.rise
                                 ),
-                                "日落  ${clock(today.set)}",
+                                (if (usesChinese) "日落  ${clock(today.set)}"
+                                else "Sunset  ${clock(today.set)}"),
                             ),
+                    if (data.norway) null
+                    else
+                        Triple(
+                            localText("紫外线指数", "UV Index"),
+                            "$uv",
+                            when {
+                                uv < 3 -> localText("低", "Low")
+                                uv < 6 -> localText("中等", "Moderate")
+                                uv < 8 -> localText("高", "High")
+                                uv < 11 -> localText("很高", "Very High")
+                                else -> localText("极高", "Extreme")
+                            } + localText(" · 今日最高", " · Daily peak"),
+                        ),
+                    if (data.norway) null
+                    else
+                        Triple(
+                            localText("体感温度", "Feels Like"),
+                            t(data.value("apparent_temperature")),
+                            (if (usesChinese) "实际气温 ${t(data.temp)}" else "Actual ${t(data.temp)}"),
+                        ),
                     Triple(
-                        "紫外线指数",
-                        "$uv",
-                        when {
-                            uv < 3 -> "低"
-                            uv < 6 -> "中等"
-                            uv < 8 -> "高"
-                            uv < 11 -> "很高"
-                            else -> "极高"
-                        } + " · 今日最高",
-                    ),
-                    Triple("体感温度", t(data.value("apparent_temperature")), "实际气温 ${t(data.temp)}"),
-                    Triple(
-                        "历史平均",
+                        localText("历史平均", "Averages"),
                         delta?.let { (if (it > 0) "+" else "") + "$it°" } ?: "—",
-                        normal?.let { "同期最高 " + t(it.high.roundToInt()) } ?: "暂无同期数据",
+                        normal?.let {
+                            localText("同期最高 ", "Average high ") + t(it.high.roundToInt())
+                        } ?: localText("暂无同期数据", "No history available"),
                     ),
                     amount?.let {
                         Triple(
-                            "降水量",
+                            localText("降水量", "Precipitation"),
                             measure(Metric.Amount, it.amount),
                             it.label +
-                                (it.next?.let { n -> " · 未来24小时 " + measure(Metric.Amount, n) }
-                                    ?: ""),
+                                (it.next?.let { n ->
+                                    localText(" · 未来24小时 ", " · Next 24 h ") +
+                                        measure(Metric.Amount, n)
+                                } ?: ""),
                         )
                     },
+                    if (data.norway) null
+                    else
+                        Triple(
+                            localText("能见度", "Visibility"),
+                            measure(Metric.Visibility, data.value("visibility") / 1000.0),
+                            localText("水平能见距离", "Horizontal range"),
+                        ),
                     Triple(
-                        "能见度",
-                        measure(Metric.Visibility, data.value("visibility") / 1000.0),
-                        "水平能见距离",
-                    ),
-                    Triple(
-                        "湿度",
+                        localText("湿度", "Humidity"),
                         "${data.value("relative_humidity_2m")}%",
-                        if (data.current.has("dew_point_2m")) "露点 ${t(data.value("dew_point_2m"))}"
-                        else "相对湿度",
+                        if (data.current.has("dew_point_2m"))
+                            (if (usesChinese) "露点 ${t(data.value("dew_point_2m"))}"
+                            else "Dew point ${t(data.value("dew_point_2m"))}")
+                        else localText("相对湿度", "Relative humidity"),
                     ),
-                    Triple("气压", measure(Metric.Pressure, data.value("pressure_msl")), "海平面"),
+                    Triple(
+                        localText("气压", "Pressure"),
+                        measure(Metric.Pressure, data.value("pressure_msl")),
+                        localText("海平面", "Sea level"),
+                    ),
                 )
                 .filterNotNull()
         val prominent = data.feelsDifferent()
@@ -270,7 +341,11 @@ fun Dashboard(
                 Box(
                     Modifier.fillMaxWidth()
                         .then(
-                            if (title == "日落" || title == "日出" || title == "日照")
+                            if (
+                                title == localText("日落", "Sunset") ||
+                                    title == localText("日出", "Sunrise") ||
+                                    title == localText("日照", "Daylight")
+                            )
                                 Modifier.clickable { solarDetails = !solarDetails }
                             else Modifier
                         )
@@ -280,11 +355,17 @@ fun Dashboard(
                             Text(title, color = Color.White.copy(.75f), fontSize = 12.sp)
                             Spacer(Modifier.height(8.dp))
                             Text(value, fontSize = 26.sp, fontWeight = FontWeight.Light)
-                            if (title == "气压") PressureDial(data.value("pressure_msl"))
-                            if (title == "日落" || title == "日出") SolarCurve(data)
-                            if (title == "体感温度" && prominent) FeelsScale(data, f)
+                            if (title == localText("气压", "Pressure"))
+                                PressureDial(data.value("pressure_msl"))
+                            if (
+                                title == localText("日落", "Sunset") ||
+                                    title == localText("日出", "Sunrise")
+                            )
+                                SolarCurve(data)
+                            if (title == localText("体感温度", "Feels Like") && prominent)
+                                FeelsScale(data, f)
                             Spacer(Modifier.height(11.dp))
-                            if (title == "紫外线指数")
+                            if (title == localText("紫外线指数", "UV Index"))
                                 Box(
                                     Modifier.fillMaxWidth()
                                         .height(5.dp)
@@ -346,15 +427,24 @@ fun Dashboard(
         )
         if (report?.signals.isNullOrEmpty()) alerts()
         MapFooter(place)
+        NationalWeather(place, data, f)
         ClimateCard(place, data, f, climate, climateError) { retry++ }
         TextButton(onClick = refresh, modifier = Modifier.fillMaxWidth()) {
-            Text("Open-Meteo  ·  ${clock(data.updated)} 更新  ↻", color = Color.White)
+            Text(
+                (if (data.norway) "MET Norway" else "Open-Meteo") +
+                    "  ·  ${clock(data.updated)}  ↻",
+                color = Color.White,
+            )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             TextButton(
                 onClick = { context.openWeb("https://www.eso.org/public/images/eso0932a/") }
             ) {
-                Text("星空改编自 ESO/S. Brunier", color = Color.White.copy(.75f), fontSize = 12.sp)
+                Text(
+                    localText("星空改编自 ESO/S. Brunier", "Sky adapted from ESO/S. Brunier"),
+                    color = Color.White.copy(.75f),
+                    fontSize = 12.sp,
+                )
             }
             TextButton(
                 onClick = { context.openWeb("https://creativecommons.org/licenses/by/4.0/") }
@@ -384,10 +474,17 @@ internal fun ForecastPlaceholder(
         {
             if (error)
                 TextButton(onClick = retry, modifier = Modifier.fillMaxWidth()) {
-                    Text("暂时无法获取天气 · 轻触重试", color = Color.White)
+                    Text(
+                        localText("暂时无法获取天气 · 轻触重试", "Weather unavailable · Tap to retry"),
+                        color = Color.White,
+                    )
                 }
             GlassCard {
-                Text("逐小时预报", fontSize = 13.sp, color = Color.White.copy(.7f))
+                Text(
+                    localText("逐小时预报", "Hourly Forecast"),
+                    fontSize = 13.sp,
+                    color = Color.White.copy(.7f),
+                )
                 Row(
                     Modifier.fillMaxWidth().height(111.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -408,7 +505,11 @@ internal fun ForecastPlaceholder(
         },
         {
             GlassCard {
-                Text("十日天气预报", fontSize = 13.sp, color = Color.White.copy(.7f))
+                Text(
+                    localText("十日天气预报", "10-Day Forecast"),
+                    fontSize = 13.sp,
+                    color = Color.White.copy(.7f),
+                )
                 repeat(10) { index ->
                     Row(
                         Modifier.fillMaxWidth().height(45.dp),
@@ -591,7 +692,10 @@ fun DetailChart(hours: List<Hour>, f: Boolean) {
         val curve = if (field == Metric.Direction) unwrapDirections(values) else values
         if (field == Metric.Direction)
             Text(
-                "风向   ${value(values.first())} → ${value(values.last())}   ·   0° 为北",
+                (if (usesChinese)
+                    "风向   ${value(values.first())} → ${value(values.last())}   ·   0° 为北"
+                else
+                    "Direction   ${value(values.first())} → ${value(values.last())}   ·   0° north"),
                 fontSize = 15.sp,
             )
         else
@@ -624,7 +728,7 @@ fun DetailChart(hours: List<Hour>, f: Boolean) {
         DividerLine()
         HourStrip(hours, 80.sp) { i, h ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("${h.time.hour}时")
+                Text((if (usesChinese) "${h.time.hour}时" else "${h.time.hour}:00"))
                 Symbol(h.code, h.day, 25.dp)
                 Text(value(values[i]), fontSize = 14.sp)
             }

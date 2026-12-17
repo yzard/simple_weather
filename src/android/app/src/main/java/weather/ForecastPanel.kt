@@ -21,10 +21,13 @@ import androidx.compose.ui.unit.*
 import java.time.LocalDateTime
 import kotlin.math.*
 
-internal enum class ForecastMode(val title: String) {
-    Conditions("天气状况"),
-    Rain("降水"),
-    Wind("风"),
+internal enum class ForecastMode(private val chinese: String, private val english: String) {
+    Conditions("天气状况", "Conditions"),
+    Rain("降水", "Precipitation"),
+    Wind("风", "Wind");
+
+    val title
+        get() = localText(chinese, english)
 }
 
 private val cyan = Color(0xff55d4fc)
@@ -59,7 +62,12 @@ private fun speedUnit() = measure(Metric.Wind, 0).substringAfter(' ')
 
 @Composable
 internal fun ModeSwitch(mode: ForecastMode, change: (ForecastMode) -> Unit) {
-    val x by animateDpAsState(37.dp * mode.ordinal, tween(235), label = "选项位置")
+    val x by
+        animateDpAsState(
+            37.dp * mode.ordinal,
+            tween(235),
+            label = localText("选项位置", "Option position"),
+        )
     Box(
         Modifier.clip(RoundedCornerShape(22.dp)).background(Color.White.copy(.055f)).padding(2.dp)
     ) {
@@ -148,9 +156,12 @@ internal fun ForecastPanel(
     val scroll = rememberLazyListState()
     val caption =
         when (mode) {
-            ForecastMode.Conditions -> if (f) "气温 (°F)" else "气温 (°C)"
-            ForecastMode.Rain -> "强度 · 降水概率"
-            ForecastMode.Wind -> "风速 (${speedUnit()}) · 阵风"
+            ForecastMode.Conditions ->
+                if (f) localText("气温 (°F)", "Temperature (°F)")
+                else localText("气温 (°C)", "Temperature (°C)")
+            ForecastMode.Rain -> localText("强度 · 降水概率", "Intensity · Chance")
+            ForecastMode.Wind ->
+                (if (usesChinese) "风速 (${speedUnit()}) · 阵风" else "Wind (${speedUnit()}) · Gusts")
         }
     Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -192,14 +203,21 @@ internal fun ForecastPanel(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        slot.solar?.let(::clock) ?: if (i == 0) "现在" else "${slot.hour.time.hour}时",
+                        slot.solar?.let(::clock)
+                            ?: if (i == 0) localText("现在", "Now")
+                            else
+                                (if (usesChinese) "${slot.hour.time.hour}时"
+                                else "${slot.hour.time.hour}:00"),
                         fontSize = 14.sp,
                         lineHeight = 18.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                     )
-                    Crossfade(mode, animationSpec = tween(285, delayMillis = 55), label = "小时预报") {
-                        choice ->
+                    Crossfade(
+                        mode,
+                        animationSpec = tween(285, delayMillis = 55),
+                        label = localText("小时预报", "Hourly Forecast"),
+                    ) { choice ->
                         HourReading(slot, choice, slots.getOrNull(i + 1)?.hour, f)
                     }
                 }
@@ -285,7 +303,11 @@ private fun HourReading(slot: ForecastSlot, mode: ForecastMode, next: Hour?, f: 
         }
         when {
             slot.solar != null ->
-                Text(if (slot.sunrise) "日出" else "日落", fontSize = 14.sp, lineHeight = 18.sp)
+                Text(
+                    if (slot.sunrise) localText("日出", "Sunrise") else localText("日落", "Sunset"),
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                )
             mode == ForecastMode.Conditions ->
                 Text(
                     temperature(h.temp, f),
@@ -295,7 +317,7 @@ private fun HourReading(slot: ForecastSlot, mode: ForecastMode, next: Hour?, f: 
                 )
             mode == ForecastMode.Rain ->
                 Text(
-                    if (h.rain > 0) "${h.rain}%" else "0%",
+                    if (h.rain >= 0) "${h.rain}%" else "—",
                     color = if (h.rain > 0) cyan else Color.White.copy(.4f),
                     fontSize = 12.sp,
                     lineHeight = 18.sp,
@@ -339,7 +361,11 @@ private fun WindPlot(hours: List<Hour>, modifier: Modifier) {
 @Composable
 internal fun DailyPanel(data: Forecast, f: Boolean, mode: ForecastMode, select: (Day) -> Unit) {
     val days = remember(data) { data.hours.groupBy { it.time.toLocalDate() } }
-    Crossfade(mode, animationSpec = tween(285, delayMillis = 55), label = "十日预报") { option ->
+    Crossfade(
+        mode,
+        animationSpec = tween(285, delayMillis = 55),
+        label = localText("十日预报", "10-Day Forecast"),
+    ) { option ->
         Column(Modifier.fillMaxWidth()) {
             data.days.forEachIndexed { i, d ->
                 val hours = days[data.displayTime.toLocalDate().plusDays(i.toLong())].orEmpty()
@@ -348,7 +374,11 @@ internal fun DailyPanel(data: Forecast, f: Boolean, mode: ForecastMode, select: 
                     Modifier.fillMaxWidth().heightIn(min = 45.dp).clickable { select(d) },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(if (i == 0) "今天" else d.label(), Modifier.weight(1.18f), fontSize = 15.sp)
+                    Text(
+                        if (i == 0) localText("今天", "Today") else d.label(),
+                        Modifier.weight(1.18f),
+                        fontSize = 15.sp,
+                    )
                     when (option) {
                         ForecastMode.Conditions -> {
                             Column(
@@ -435,7 +465,7 @@ internal fun DailyPanel(data: Forecast, f: Boolean, mode: ForecastMode, select: 
                                 fontSize = 13.sp,
                             )
                             Text(
-                                "${d.rain}%",
+                                if (d.rain >= 0) "${d.rain}%" else "—",
                                 Modifier.weight(1f),
                                 textAlign = TextAlign.End,
                                 color = if (d.rain > 0) cyan else Color.White.copy(.4f),

@@ -8,7 +8,7 @@ fi
 image=fabernovel/android:api-35-v1.12.0@sha256:4473ed0e543044d2e4818055a64b6d55056e4bd03c985cebca44238fc49f6e36
 mkdir -p build/container build/mobile build/gradle-cache build/signing
 chmod 700 build/signing
-if [[ -z "${WEATHER_RELAY_URL:-}" && -f build/relay-url ]]; then
+if [[ -z "${WEATHER_RELAY_URL+x}" && -f build/relay-url ]]; then
     WEATHER_RELAY_URL=$(<build/relay-url)
 fi
 export WEATHER_RELAY_URL="${WEATHER_RELAY_URL:-}"

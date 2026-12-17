@@ -1,0 +1,54 @@
+name: Release Android APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test, lint and build standalone APK
+        run: |
+          set -euo pipefail
+          test ! -e build/relay-url
+          ./build_android.sh
+      - name: Sign and verify release
+        env:
+          STORE: ${{ secrets.WEATHER_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.WEATHER_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keys=$(mktemp -d)
+          trap 'rm -rf "$keys"' EXIT
+          printf '%s' "${STORE:?Missing WEATHER_KEYSTORE_BASE64}" | base64 --decode > "$keys/release.p12"
+          printf '%s' "${PASSWORD:?Missing WEATHER_KEYSTORE_PASSWORD}" > "$keys/password"
+          unset STORE PASSWORD
+          ./src/operations/sign_apk.sh "$keys"
+      - name: Publish installable APK and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: build/release
+        run: |
+          set -euo pipefail
+          shasum -a 256 -c weather.apk.sha256
+          latest=false
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]; then
+            latest=true
+          fi
+          tag="android-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
+          gh release create "$tag" weather.apk weather.apk.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest="$latest" \
+            --title "Simple Weather · $tag" \
+            --notes "Install weather.apk on Android 8 or later. No relay required. / Android 8 及以上可直接安装 weather.apk，无需中继。"

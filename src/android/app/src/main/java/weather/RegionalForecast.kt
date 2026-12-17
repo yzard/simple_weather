@@ -22,7 +22,7 @@ internal fun Forecast.panelColor() =
         else -> Color(0x6633455a)
     }
 
-internal fun Forecast.feelsDifferent() = abs(value("apparent_temperature") - temp) >= 5
+internal fun Forecast.feelsDifferent() = !norway && abs(value("apparent_temperature") - temp) >= 5
 
 internal fun Forecast.focusWind() = value("wind_speed_10m") >= 20
 
@@ -48,10 +48,16 @@ internal fun Forecast.mapLayer(aqi: Int, precipitation: Boolean): Layer {
 
 internal fun Outlook.periodText(kind: String): String {
     val first = rates.indexOfFirst { it >= .1 }
-    if (first < 0) return "当前有$kind，预计未来一小时减弱"
+    if (first < 0)
+        return (if (usesChinese) "当前有$kind，预计未来一小时减弱" else "$kind easing within the hour")
     val end = (first + 1..rates.size - 3).firstOrNull { i -> (i..i + 2).all { rates[it] < .1 } }
-    if (first == 0) return if (end == null) "未来一小时持续$kind" else "预计约 $end 分钟后${kind}结束"
-    return "预计约 $first 分钟后开始$kind" + if (end == null) "，持续到本小时预报末段" else "，持续约 ${end-first} 分钟"
+    if (first == 0)
+        return if (end == null)
+            (if (usesChinese) "未来一小时持续$kind" else "$kind throughout the next hour")
+        else (if (usesChinese) "预计约 $end 分钟后${kind}结束" else "$kind ending in about $end min")
+    return (if (usesChinese) "预计约 $first 分钟后开始$kind" else "$kind starting in about $first min") +
+        if (end == null) localText("，持续到本小时预报末段", " and continuing through the hour")
+        else (if (usesChinese) "，持续约 ${end-first} 分钟" else " for about ${end-first} min")
 }
 
 internal data class Accumulation(val amount: Double, val label: String, val next: Double?)
@@ -65,11 +71,16 @@ internal fun Forecast.accumulation(): Accumulation? {
         val window = past.takeLast(span)
         if (window.size == span) {
             val amount = dayAmount(window) ?: continue
-            if (amount > 0) return Accumulation(amount, "过去 $span 小时", next)
+            if (amount > 0)
+                return Accumulation(
+                    amount,
+                    (if (usesChinese) "过去 $span 小时" else "Past $span h"),
+                    next,
+                )
         }
     }
     return dayAmount(hours.filter { it.time.toLocalDate() == displayTime.toLocalDate() })?.let {
-        Accumulation(it, "今日预报", next)
+        Accumulation(it, localText("今日预报", "Today's Forecast"), next)
     }
 }
 
@@ -94,7 +105,12 @@ internal fun FeelsScale(data: Forecast, f: Boolean) {
         )
     }
     val change = ((feels - actual) * (if (f) 1.8 else 1.0)).roundToInt()
-    Text("比实际气温${if(change<0)"低" else "高"} ${abs(change)}°", fontSize = 12.sp, lineHeight = 16.sp)
+    Text(
+        (if (usesChinese) "比实际气温${if(change<0)"低" else "高"} ${abs(change)}°"
+        else "${abs(change)}° ${if(change<0)"below" else "above"} actual"),
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+    )
 }
 
 @Composable
@@ -112,12 +128,12 @@ internal fun MapFooter(place: City) {
             .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("在地图中打开", Modifier.weight(1f), fontSize = 14.sp)
+        Text(localText("在地图中打开", "Open in Maps"), Modifier.weight(1f), fontSize = 14.sp)
         Text("↗", fontSize = 16.sp)
     }
     HorizontalDividerLine()
     Text(
-        "$title 的天气",
+        (if (usesChinese) "$title 的天气" else "Weather for $title"),
         Modifier.fillMaxWidth().padding(top = 12.dp),
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         fontSize = 13.sp,

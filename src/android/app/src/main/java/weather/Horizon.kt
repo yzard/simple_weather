@@ -17,8 +17,8 @@ fun solarLabel(city: City, start: ZonedDateTime): String? {
     if (abs(city.lat) < 64) return null
     val sun = solarDay(city, start)
     return when {
-        sun.isAlwaysUp -> "极昼"
-        sun.isAlwaysDown -> "极夜"
+        sun.isAlwaysUp -> localText("极昼", "Polar day")
+        sun.isAlwaysDown -> localText("极夜", "Polar night")
         else -> null
     }
 }
@@ -94,7 +94,8 @@ fun terrainHours(city: City, start: ZonedDateTime): String {
         val event = if (side == 0) sun.rise else sun.set
         return event?.let { clock(it.withZoneSameInstant(start.zone).toLocalDateTime()) } ?: "—"
     }
-    return "地形估算   日出 ${adjusted(0)}   日落 ${adjusted(1)}"
+    return (if (usesChinese) "地形估算   日出 ${adjusted(0)}   日落 ${adjusted(1)}"
+    else "Terrain estimate   Rise ${adjusted(0)}   Set ${adjusted(1)}")
 }
 
 @Composable
@@ -103,16 +104,23 @@ fun Horizon(city: City, start: ZonedDateTime) {
     var result by remember(city, start) { mutableStateOf("") }
     LaunchedEffect(request, city, start) {
         if (request > 0) {
-            result = "正在读取地形…"
+            result = localText("正在读取地形…", "Loading terrain…")
             result =
                 withContext(Dispatchers.IO) {
-                    runCatching { terrainHours(city, start) }.getOrDefault("地形数据暂不可用")
+                    runCatching { terrainHours(city, start) }
+                        .getOrDefault(localText("地形数据暂不可用", "Terrain unavailable"))
                 }
         }
     }
-    TextButton({ request++ }) { Text("估算地形遮挡") }
+    TextButton({ request++ }) { Text(localText("估算地形遮挡", "Estimate terrain effects")) }
     if (result.isNotEmpty()) {
         Text(result)
-        Text("Open-Meteo · Copernicus DEM，沿日出日落方位取样至 40 公里。无法反映楼宇、树木和全部山脊。", fontSize = 12.sp)
+        Text(
+            localText(
+                "Open-Meteo · Copernicus DEM，沿日出日落方位取样至 40 公里。无法反映楼宇、树木和全部山脊。",
+                "Open-Meteo · Copernicus DEM samples up to 40 km toward sunrise and sunset. Buildings, trees and some ridges are excluded.",
+            ),
+            fontSize = 12.sp,
+        )
     }
 }

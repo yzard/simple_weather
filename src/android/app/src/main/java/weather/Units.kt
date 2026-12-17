@@ -13,6 +13,8 @@ import androidx.compose.ui.unit.*
 import java.util.Locale
 import kotlinx.coroutines.launch
 
+private fun unitLabel(unit: String) = if (unit == "Bft") localText("蒲福风级", "Beaufort") else unit
+
 val choices =
     mapOf(
         Metric.Wind to
@@ -21,7 +23,7 @@ val choices =
                 "m/s" to 1 / 3.6,
                 "mph" to .621371,
                 "kn" to .539957,
-                "蒲福风级" to 1.0,
+                "Bft" to 1.0,
             ),
         Metric.Pressure to
             listOf(
@@ -40,7 +42,9 @@ fun measure(metric: Metric, value: Number): String {
     val key = if (metric == Metric.Gust) Metric.Wind else metric
     val (label, factor) =
         choices[key]?.getOrNull(units[key] ?: 0) ?: return value.toString() + key.unit
-    if (label == "蒲福风级") return "${beaufort(value.toDouble())} 级"
+    if (label == "Bft")
+        return (if (usesChinese) "${beaufort(value.toDouble())} 级"
+        else "${beaufort(value.toDouble())} Bft")
     val digits =
         when (label) {
             "in" -> 3
@@ -65,19 +69,24 @@ fun UnitPanel(mode: Int, select: (Int) -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val pref = context.store()
     val scope = rememberCoroutineScope()
-    val names = listOf("摄氏度（°C）", "华氏度（°F）", "使用系统设置")
+    val names =
+        listOf(
+            localText("摄氏度（°C）", "Celsius (°C)"),
+            localText("华氏度（°F）", "Fahrenheit (°F)"),
+            localText("使用系统设置", "Use System Setting"),
+        )
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(close) { Text("‹ 天气") }
+            TextButton(close) { Text(localText("‹ 天气", "‹ Weather")) }
             Text(
-                "单位",
+                localText("单位", "Units"),
                 Modifier.weight(1f),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 fontSize = 20.sp,
             )
-            TextButton(close) { Text("完成") }
+            TextButton(close) { Text(localText("完成", "Done")) }
         }
-        Text("气温", Modifier.padding(12.dp), color = Color.White.copy(.7f))
+        Text(localText("气温", "Temperature"), Modifier.padding(12.dp), color = Color.White.copy(.7f))
         Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(.08f))) {
             names.forEachIndexed { i, name ->
                 Row(Modifier.fillMaxWidth().clickable { select(i) }.padding(16.dp)) {
@@ -91,13 +100,17 @@ fun UnitPanel(mode: Int, select: (Int) -> Unit, close: () -> Unit) {
                     )
             }
         }
-        Text("其他单位", Modifier.padding(12.dp), color = Color.White.copy(.7f))
+        Text(
+            localText("其他单位", "Other Units"),
+            Modifier.padding(12.dp),
+            color = Color.White.copy(.7f),
+        )
         Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(.08f))) {
             listOf(
-                    Metric.Wind to "风",
-                    Metric.Amount to "降水",
-                    Metric.Pressure to "气压",
-                    Metric.Visibility to "距离",
+                    Metric.Wind to localText("风", "Wind"),
+                    Metric.Amount to localText("降水", "Precipitation"),
+                    Metric.Pressure to localText("气压", "Pressure"),
+                    Metric.Visibility to localText("距离", "Distance"),
                 )
                 .forEachIndexed { row, (metric, title) ->
                     val options = choices.getValue(metric)
@@ -107,14 +120,18 @@ fun UnitPanel(mode: Int, select: (Int) -> Unit, close: () -> Unit) {
                         Row(Modifier.fillMaxWidth().clickable { show = true }.padding(16.dp)) {
                             Text(title, Modifier.weight(1f))
                             Text(
-                                options[index].first + "  ⌄",
+                                unitLabel(options[index].first) + "  ⌄",
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
                         DropdownMenu(show, { show = false }) {
                             options.forEachIndexed { i, pair ->
                                 DropdownMenuItem(
-                                    text = { Text(pair.first + if (index == i) "    ✓" else "") },
+                                    text = {
+                                        Text(
+                                            unitLabel(pair.first) + if (index == i) "    ✓" else ""
+                                        )
+                                    },
                                     onClick = {
                                         units[metric] = i
                                         pref.edit().putInt("units:" + metric.name, i).apply()

@@ -13,8 +13,8 @@ android {
         applicationId = "weather.sky"
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
-        versionName = "1.9.1"
+        versionCode = 29
+        versionName = "1.10.0"
     }
     buildFeatures {
         compose = true
@@ -23,6 +23,7 @@ android {
     buildTypes.getByName("release") {
         signingConfig = signingConfigs.getByName("debug")
     }
+    testOptions.unitTests.all { it.systemProperty("user.language", "zh") }
     testBuildType = "release"
     sourceSets["test"].java.srcDir("../../../tests/android")
     compileOptions {

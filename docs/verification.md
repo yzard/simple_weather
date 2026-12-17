@@ -188,3 +188,30 @@ The four 1.9.1 runs missed 18/67, 4/64, 39/63 and 15/64 frames. Under 10 ms the 
 Only 43 traced frames had a short budget on 1.9.1 versus 95 previously. Queueing increased and the tail of Vulkan submission got worse, despite shorter untraced frame times. We have no evidence of a consistent queue reduction. The Fold returned HTTP 429 from Open-Meteo during testing. These results cover cached forecasts and do not verify a successful live refresh. A separate manual check switched the pinned hourly controls to wind and back, then reversed the scroll to restore the full header.
 
 本轮在省电模式下分别测试 1.9.0 和 1.9.1。无追踪首滑的系统超时率从 32.68% 降至 29.46%，超过 25 毫秒的帧从 8 帧降至 1 帧。追踪时缓冲排队和 Vulkan 提交耗时仍有回退。数据源当时已达到每日限额，测试覆盖缓存页面，未验证刷新成功时的表现。
+
+### Regional forecasts and request limits · 1.9.2
+
+On 17 December 2026 the installed Fold APK matched the local release SHA-256. Cold opening cached Beijing made no forecast request. Two forced runs of the periodic Android job refreshed four then three distinct saved locations. The first two concurrent Open-Meteo attempts hit rate limiting. The remaining five skipped that provider and all seven results combined national daily fields with MET Norway. Beijing displayed China Meteorological Administration attribution by day and a local wind warning. The US alert path issued two requests.
+
+Reopening cached Beijing used the cache. Returning to My Location found a missing cache entry, queued a background forecast and populated the page through MET Norway while Open-Meteo was paused. A subsequent screen wake logged SCREEN_ON without a forecast request. The device locked, so this run did not verify USER_PRESENT, natural hourly scheduling or delivery during an actual severe event.
+
+On 17 December 2026, a public-coordinate probe queried 119 points with the [MET Norway Locationforecast](https://api.met.no/weatherapi/locationforecast/2.0/documentation) and [WMO SWIC](https://severeweather.wmo.int/note.html) endpoints. Both returned parseable JSON for every point. SWIC returned 32 matching features at 21 points and 98 empty sets. The XML fetches yielded 30 distinct CAP URLs. An empty set, duplicate polygons or expired notices do not establish safety or countrywide coverage.
+
+The [WMO World Weather Information Service](https://worldweather.wmo.int/en/dataguide.html) directory had a city with forecast availability within about 25 km for 74 of the points before country matching. This is an upper bound on automatic daily substitutions. We queried nearby city reports for the initial 23 points and obtained 20 forecasts with dated rows. Manila, Mexico City and São Paulo had no listed forecast city within 150 km. A US NWS active-alert point request for New York returned a valid empty feature collection.
+
+| Sample region | Location codes tested |
+| --- | --- |
+| East and Southeast Asia | CN HK MO TW JP KR BN KH ID LA MY MM PH SG TH TL VN |
+| North America, Central America and Caribbean | US CA MX AG BS BB BZ CR CU DM DO SV GD GT HT HN JM NI PA KN LC VC TT |
+| South America | AR BO BR CL CO EC GY PY PE SR UY VE |
+| Europe and nearby areas | AL AD AT BY BE BA BG HR CY CZ DK EE FI FR DE GR HU IS IE IT LV LI LT LU MT MD MC ME NL MK NO PL PT RO RU SM RS SK SI ES SE CH UA GB VA XK |
+| Middle East and Caucasus | AE AM AZ BH EG GE IL IR IQ JO KW LB OM PS QA SA SY TR YE |
+| Oceania | AU NZ |
+
+To reproduce the Android checks, use an already saved city. Compare the WeatherRefresh and WeatherQuota log tags across cold launches and a screen wake. Invoke JobScheduler job 5912 to test the periodic path without waiting an hour, then rerun the job immediately to check per-city admission. The missing-city job is 5913. Keep device logs, private coordinates and raw system traces out of source control.
+
+### Bilingual APK · 1.10.0
+
+On 17 December 2026 the Docker release build completed with 97 passing JVM tests. Android lint reported 0 errors, 77 warnings and 1 hint. The local signing script rejected a different certificate without replacing the previous signed file. The standalone build had an empty relay URL. Its APK verified with v2 and v3 signatures and the installed Android 15 emulator package matched its SHA-256 checksum. This verifies local signing, not GitHub publication.
+
+With location denied and Shanghai selected, the emulator displayed the English home page, location menu and widget previews. Changing the per-app locale to Chinese retained the city and temperature unit. Both languages were captured at 1120 × 2720 for all three widget sizes and simulated precipitation. Switching back to English, the home page displayed one column at 384 dp and two at 768 dp. Base map labels loaded in English. The temperature overlay was unavailable during provider throttling. These are in-app gallery screenshots, not screenshots of a physical launcher.

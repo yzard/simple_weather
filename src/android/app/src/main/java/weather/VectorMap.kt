@@ -81,7 +81,7 @@ internal class VectorTile {
 
 internal data class PositionedTile(val dx: Float, val dy: Float, val tile: VectorTile)
 
-private suspend fun loadTile(cache: File, level: Int, x: Int, y: Int): VectorTile {
+private suspend fun loadTile(cache: File, level: Int, x: Int, y: Int, online: Boolean): VectorTile {
     val key = "vector-$level-$x-$y.pbf"
     decoded.get(key)?.let {
         return it
@@ -91,6 +91,7 @@ private suspend fun loadTile(cache: File, level: Int, x: Int, y: Int): VectorTil
     val bytes =
         if (cached) file.readBytes()
         else {
+            if (!online) throw IOException("Tile not cached")
             val address =
                 template()
                     .replace("{z}", level.toString())
@@ -130,6 +131,7 @@ internal suspend fun vectorMap(
     cx: Double,
     cy: Double,
     factor: Int,
+    online: Boolean,
 ): List<PositionedTile> = coroutineScope {
     val level = 7 + factor.countTrailingZeroBits()
     val count = 1 shl level
@@ -147,7 +149,7 @@ internal suspend fun vectorMap(
                 downloads.withPermit {
                     val tile =
                         try {
-                            loadTile(cache, level, Math.floorMod(x, count), y)
+                            loadTile(cache, level, Math.floorMod(x, count), y, online)
                         } catch (failure: IOException) {
                             if (index == 4) throw failure
                             return@withPermit null

@@ -44,7 +44,9 @@ fun Context.removeWatch(city: City) {
 }
 
 fun transition(previous: Boolean?, forecast: Outlook): String? {
-    if (previous != null && previous != forecast.wet) return if (forecast.wet) "降水已开始" else "降水已结束"
+    if (previous != null && previous != forecast.wet)
+        return if (forecast.wet) localText("降水已开始", "Precipitation has started")
+        else localText("降水已结束", "Precipitation has stopped")
     if (forecast.change?.let { it <= 10 } == true) return forecast.caption()
     return null
 }
@@ -71,19 +73,27 @@ class WatchService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_SECRET)
-            .setContentTitle("天气提醒运行中")
+            .setContentTitle(localText("天气提醒运行中", "Weather alerts active"))
             .setContentText(body)
             .setContentIntent(open(null))
             .build()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         manager.createNotificationChannel(
-            NotificationChannel(WATCH, "监测状态", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(
+                WATCH,
+                localText("监测状态", "Monitoring Status"),
+                NotificationManager.IMPORTANCE_LOW,
+            )
         )
         manager.createNotificationChannel(
-            NotificationChannel(RAIN, "降水开始和结束", NotificationManager.IMPORTANCE_HIGH)
+            NotificationChannel(
+                RAIN,
+                localText("降水开始和结束", "Precipitation Starts and Stops"),
+                NotificationManager.IMPORTANCE_HIGH,
+            )
         )
-        startForeground(3110, banner("正在检查已订阅的位置"))
+        startForeground(3110, banner(localText("正在检查已订阅的位置", "Checking subscribed locations")))
         scope.coroutineContext.cancelChildren()
         for (city in saved()) {
             if (rainOn(city))
@@ -101,7 +111,7 @@ class WatchService : Service() {
                     while (isActive && liveOn(city)) {
                         try {
                             if (base.isEmpty()) {
-                                sendNotices(city, bulletin(city).signals)
+                                sendNotices(city, updatedBulletin(city).signals)
                                 delay(120000)
                             } else {
                                 URL("$base/watch/${city.key}")
@@ -117,7 +127,7 @@ class WatchService : Service() {
                                             val line = stream.readLine() ?: break
                                             ensureActive()
                                             if (line == "data: refresh") {
-                                                val signals = bulletin(city).signals
+                                                val signals = updatedBulletin(city).signals
                                                 ensureActive()
                                                 sendNotices(city, signals)
                                                 store()
@@ -163,7 +173,12 @@ fun LiveSettings(city: City, enabled: Boolean) {
     }
     if (!enabled) return
     if (c.useCloud()) {
-        Text("已启用公网中继 · WMO 公告变更后自动复核")
+        Text(
+            localText(
+                "已启用公网中继 · WMO 公告变更后自动复核",
+                "Relay active · Rechecks when WMO bulletins change",
+            )
+        )
         return
     }
     val valid =
@@ -179,7 +194,7 @@ fun LiveSettings(city: City, enabled: Boolean) {
                 }
                 .getOrDefault(false)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("持续监测预警", Modifier.weight(1f))
+        Text(localText("持续监测预警", "Monitor Alerts"), Modifier.weight(1f))
         Switch(
             active,
             { value ->
@@ -203,18 +218,24 @@ fun LiveSettings(city: City, enabled: Boolean) {
         { relay = it.trim().trimEnd('/') },
         enabled = !active,
         singleLine = true,
-        label = { Text("共享中继地址（可选）") },
+        label = { Text(localText("共享中继地址（可选）", "Shared Relay URL (optional)")) },
         isError = !valid,
     )
-    Text("留空时每 2 分钟查询。填写自建 HTTPS 服务后，所有持续监测城市的坐标将发送到该服务，接收变更推送。保持常驻通知会增加耗电。", fontSize = 13.sp)
+    Text(
+        localText(
+            "留空时每 2 分钟查询。填写自建 HTTPS 服务后，所有持续监测城市的坐标将发送到该服务，接收变更推送。保持常驻通知会增加耗电。",
+            "Leave blank to check every 2 minutes. A custom HTTPS relay receives coordinates for all monitored cities. Continuous monitoring uses more battery.",
+        ),
+        fontSize = 13.sp,
+    )
     if (active && relay.isNotEmpty())
         Text(
             if (last > 0)
-                "最近推送 " +
+                localText("最近推送 ", "Last event ") +
                     clock(
                         LocalDateTime.ofInstant(Instant.ofEpochMilli(last), ZoneId.systemDefault())
                     )
-            else "等待中继推送…"
+            else localText("等待中继推送…", "Waiting for relay…")
         )
 }
 
@@ -240,8 +261,8 @@ fun RainSettings(city: City) {
             if (it) change(true)
         }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("降水提醒", Modifier.weight(1f))
-        Text("开始和结束提醒", fontSize = 13.sp)
+        Text(localText("降水提醒", "Precipitation Alerts"), Modifier.weight(1f))
+        Text(localText("开始和结束提醒", "Start and stop alerts"), fontSize = 13.sp)
         Spacer(Modifier.width(6.dp))
         Switch(
             on,
@@ -257,7 +278,14 @@ fun RainSettings(city: City) {
             },
         )
     }
-    if (on) Text("约每 5 分钟检查一次，预计变化前 10 分钟内提醒。系统休眠或网络可能延迟。", fontSize = 12.sp)
+    if (on)
+        Text(
+            localText(
+                "约每 5 分钟检查一次，预计变化前 10 分钟内提醒。系统休眠或网络可能延迟。",
+                "Checks about every 5 minutes and warns up to 10 minutes ahead. Sleep and network conditions may delay alerts.",
+            ),
+            fontSize = 12.sp,
+        )
 }
 
 internal fun showRainForecast(code: Int, forecast: Outlook?): Boolean =
@@ -279,19 +307,17 @@ internal fun RainCard(
     val context = LocalContext.current
     var result by remember(city) { mutableStateOf<Outlook?>(null) }
     var failed by remember(city) { mutableStateOf(false) }
-    var retry by remember { mutableIntStateOf(0) }
-    LaunchedEffect(city, data, retry) {
-        while (isActive) {
-            failed = false
-            result =
-                withContext(Dispatchers.IO) {
-                    runCatching { outlook(city) }
-                        .getOrNull()
-                        ?.also { context.updateWidgetOutlook(city, it) }
-                }
-            failed = result == null
-            delay(60000)
-        }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(city, data) {
+        failed = false
+        result =
+            withContext(Dispatchers.IO) {
+                context.widgetRain(city, data)?.outlook
+                    ?: data.root.optJSONObject("minutely_15")?.let {
+                        widgetModel(it, data.zone, Instant.now().epochSecond)
+                    }
+            }
+        failed = result == null
     }
 
     val visible = showRainForecast(code, result)
@@ -301,19 +327,34 @@ internal fun RainCard(
         return
     }
     val snow = data.snowSoon()
-    val kind = if (snow) "降雪" else "降雨"
+    val kind = if (snow) localText("降雪", "Snow") else localText("降雨", "Rain")
     var expanded by remember(city) { mutableStateOf(false) }
     ForecastSurface(14.dp, 11.dp) {
         val o = result
         Column(Modifier.fillMaxWidth().clickable { expanded = !expanded }) {
             Text(
-                if (snow) "❄  降雪预报" else "☂  降雨预报",
+                if (snow) localText("❄  降雪预报", "❄  Snow Forecast")
+                else localText("☂  降雨预报", "☂  Rain Forecast"),
                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                 fontSize = 15.sp,
                 lineHeight = 20.sp,
             )
             if (o == null) {
-                if (failed) TextButton({ retry++ }) { Text("降水预报暂不可用，重试") }
+                if (failed)
+                    TextButton({
+                        failed = false
+                        scope.launch {
+                            result =
+                                withContext(Dispatchers.IO) {
+                                    runCatching { outlook(city) }
+                                        .getOrNull()
+                                        ?.also { context.updateWidgetOutlook(city, it) }
+                                }
+                            failed = result == null
+                        }
+                    }) {
+                        Text(localText("点按获取分钟降水预报", "Tap for minute-by-minute precipitation"))
+                    }
                 else Box(Modifier.padding(vertical = 12.dp)) { PlaceholderBar(128.dp, 12.dp) }
             } else {
                 Text(o.periodText(kind), fontSize = 13.sp, lineHeight = 18.sp)
@@ -321,8 +362,13 @@ internal fun RainCard(
                 MinuteChart(o, snow, warning != null)
                 if (expanded)
                     Text(
-                        (if (o.radar) "RainViewer · 雷达外推" else "Open-Meteo · 15 分钟模型分段估计") +
-                            " · 峰值 " +
+                        (if (o.radar) localText("RainViewer · 雷达外推", "RainViewer · Radar estimate")
+                        else
+                            localText(
+                                "Open-Meteo · 15 分钟模型分段估计",
+                                "Open-Meteo · 15-minute estimate",
+                            )) +
+                            localText(" · 峰值 ", " · Peak ") +
                             measure(Metric.Amount, o.rates.max()) +
                             "/h",
                         fontSize = 12.sp,
@@ -342,7 +388,11 @@ fun Context.rainNotice(city: City, o: Outlook, demo: Boolean = false) {
     if (!demo) updateWidgetOutlook(city, o)
     val manager = getSystemService(NotificationManager::class.java)
     manager.createNotificationChannel(
-        NotificationChannel(RAIN, "降水开始和结束", NotificationManager.IMPORTANCE_HIGH)
+        NotificationChannel(
+            RAIN,
+            localText("降水开始和结束", "Precipitation Starts and Stops"),
+            NotificationManager.IMPORTANCE_HIGH,
+        )
     )
     val open =
         PendingIntent.getActivity(
@@ -374,9 +424,16 @@ fun Context.rainNotice(city: City, o: Outlook, demo: Boolean = false) {
             if (demo) if (o.wet) 3113 else 3112 else 3111,
             Notification.Builder(this, RAIN)
                 .setSmallIcon(android.R.drawable.ic_menu_compass)
-                .setContentTitle((if (demo) "【测试】" else "") + city.name + " · " + text)
+                .setContentTitle(
+                    (if (demo) localText("【测试】", "[Test] ") else "") +
+                        city.displayName +
+                        " · " +
+                        text
+                )
                 .setContentText(
-                    if (demo) "模拟降水，仅用于验证提醒" else if (o.radar) "雷达外推估计" else "15 分钟模型估计"
+                    if (demo) localText("模拟降水，仅用于验证提醒", "Simulated precipitation for testing")
+                    else if (o.radar) localText("雷达外推估计", "Radar estimate")
+                    else localText("15 分钟模型估计", "15-minute estimate")
                 )
                 .setContentIntent(open)
                 .setTimeoutAfter(900000)
@@ -413,7 +470,12 @@ internal fun RainTestItems(close: () -> Unit) {
         }
     for (wet in listOf(false, true)) {
         DropdownMenuItem(
-            text = { Text(if (wet) "测试雨停提醒" else "测试降水开始提醒") },
+            text = {
+                Text(
+                    if (wet) localText("测试雨停提醒", "Test End Alert")
+                    else localText("测试降水开始提醒", "Test Start Alert")
+                )
+            },
             onClick = {
                 if (
                     Build.VERSION.SDK_INT >= 33 &&

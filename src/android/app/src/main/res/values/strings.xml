@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Weather</string>
+    <string name="widget_small">Weather 2×2</string>
+    <string name="widget_medium">Weather 2×4</string>
+    <string name="widget_large">Weather 4×4</string>
+    <string name="widget_preview">Weather preview</string>
+</resources>

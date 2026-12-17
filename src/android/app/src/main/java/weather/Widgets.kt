@@ -20,7 +20,9 @@ class Large : WeatherWidget()
 fun Context.widgetTitle(place: City): String =
     widgetHeader(
         place,
-        store().getString("district.key", null),
+        store().getString("district.key", null)?.takeIf {
+            store().getString("district.locale", "zh") == weatherLanguage
+        },
         store().getString("district.name", null),
     )
 
@@ -62,7 +64,8 @@ open class WeatherWidget : AppWidgetProvider() {
                             .putString("widget:$id", prefs.getString("widget:0", null))
                             .apply()
                 }
-                kotlinx.coroutines.runBlocking { c.refreshWidgetCities(null) }
+                c.scheduleForecasts()
+                c.redrawWidgets()
             } finally {
                 pending.finish()
             }
@@ -72,7 +75,11 @@ open class WeatherWidget : AppWidgetProvider() {
 
 fun Forecast.age() = ChronoUnit.MINUTES.between(updated, LocalDateTime.now(zone))
 
-fun Day.label() = "周" + "一二三四五六日"[rise.dayOfWeek.value - 1]
+fun Day.label() =
+    rise.dayOfWeek.getDisplayName(
+        java.time.format.TextStyle.SHORT,
+        if (usesChinese) java.util.Locale.CHINA else java.util.Locale.ENGLISH,
+    )
 
 fun Canvas.rangeBar(data: Forecast, d: Day, x: Float, y: Float, width: Float, stroke: Float) {
     val (a, b) = data.tempSpan(d.low, d.high)
@@ -216,9 +223,12 @@ private fun Context.widgetView(
         R.id.weather,
         title +
             " " +
-            (data?.let { it.currentCondition() + temperature(it.temp, store().getBoolean("f", false)) }
-                ?: "打开天气") +
-            (rain?.let { "，" + it.summary + "，一小时约" + it.amount } ?: ""),
+            (data?.let {
+                it.currentCondition() + temperature(it.temp, store().getBoolean("f", false))
+            } ?: localText("打开天气", "Open Weather")) +
+            (rain?.let {
+                localText("，", ", ") + it.summary + localText("，一小时约", ", about ") + it.amount
+            } ?: ""),
     )
     views.setOnClickPendingIntent(
         R.id.weather,
@@ -277,7 +287,7 @@ fun Canvas.widget(
     CardText(this)
         .title(title, place.local, pad, 20 * unit, 16 * unit, if (wide) w * .65f else w - 2 * pad)
     if (data == null) {
-        label("轻触加载天气", pad, top * .75f, 14 * unit, left)
+        label(localText("轻触加载天气", "Tap to load"), pad, top * .75f, 14 * unit, left)
         return
     }
     fun t(n: Int) = temperature(n, f)
@@ -288,42 +298,56 @@ fun Canvas.widget(
                 1 -> {
                     val moon = moonAt(java.time.ZonedDateTime.now(data.zone))
                     listOf(
-                        "月照 ${(moon.lit*100).roundToInt()}%",
+                        (if (usesChinese) "月照 ${(moon.lit*100).roundToInt()}%"
+                        else "Moon ${(moon.lit*100).roundToInt()}%"),
                         solarLabel(place, today.rise.toLocalDate().atStartOfDay(data.zone))
-                            ?: ("日出 " + clock(today.rise)),
+                            ?: (localText("日出 ", "Rise ") + clock(today.rise)),
                         if (
                             solarLabel(place, today.rise.toLocalDate().atStartOfDay(data.zone)) ==
                                 null
                         )
-                            "日落 " + clock(today.set)
+                            localText("日落 ", "Set ") + clock(today.set)
                         else "",
                     )
                 }
                 2 ->
                     listOf(
-                        "湿度 ${data.value("relative_humidity_2m")}%",
-                        "风 " + measure(Metric.Wind, data.value("wind_speed_10m")),
-                        "UV ${today.uv}",
+                        (if (usesChinese) "湿度 ${data.value("relative_humidity_2m")}%"
+                        else "Humidity ${data.value("relative_humidity_2m")}%"),
+                        localText("风 ", "Wind ") +
+                            measure(Metric.Wind, data.value("wind_speed_10m")),
+                        if (data.norway) "MET Norway" else "UV ${today.uv}",
                     )
                 else ->
-                    listOf(t(data.temp), data.currentCondition(), t(today.high) + " / " + t(today.low))
+                    listOf(
+                        t(data.temp),
+                        data.currentCondition(),
+                        t(today.high) + " / " + t(today.low),
+                    )
             }
         rows.forEachIndexed { i, text ->
             label(text, w / 2, h * (.42f + .22f * i), if (i == 0) 22 * unit else 16 * unit, center)
         }
         return
     }
-    val hilo = "最高" + t(today.high) + " 最低" + t(today.low)
+    val hilo = localText("最高", "H:") + t(today.high) + localText(" 最低", " L:") + t(today.low)
     label(t(data.temp), pad - 2, 70 * unit, 46 * unit, left)
     symbol(data.code, data.daylight, pad + 12 * unit, top - 53 * unit, 26 * unit)
     label(data.currentCondition(), pad, top - 30 * unit, 14 * unit, left)
     label(hilo, pad, top - 12 * unit, 12 * unit, left)
-    if (data.projected || data.age() > 90) label("缓存", w - pad, top - 53 * unit, 10 * unit, right)
+    if (data.projected || data.age() > 90)
+        label(localText("缓存", "Saved"), w - pad, top - 53 * unit, 10 * unit, right)
     val start = top + 6
     val end = start + 62
     widgetHours(data).take(3).forEachIndexed { i, a ->
         val x = pad + (w - pad * 2) * (i + .5f) / 3
-        label("${a.time.hour}时", x, start + 11 * unit, 11 * unit, center)
+        label(
+            (if (usesChinese) "${a.time.hour}时" else "${a.time.hour}:00"),
+            x,
+            start + 11 * unit,
+            11 * unit,
+            center,
+        )
         symbol(a.code, a.day, x, (start + end) / 2, 21 * unit)
         label(t(a.temp), x, end - 3, 14 * unit, center)
     }
@@ -332,7 +356,7 @@ fun Canvas.widget(
         val row = (h - end - 10) / count
         val y = end + (i + .5f) * row
         drawLine(pad, y - row / 2, w - pad, y - row / 2, Paint().apply { color = 0x36ffffff })
-        label(if (i == 0) "今天" else d.label(), pad, y + 5, 13f, left)
+        label(if (i == 0) localText("今天", "Today") else d.label(), pad, y + 5, 13f, left)
         symbol(d.code, true, w * .4f, y, 19f)
         label(t(d.low), w * .67f, y + 5, 13f, right)
         label(t(d.high), w - pad, y + 5, 13f, right)
@@ -345,13 +369,14 @@ private fun Context.registerPreviews() {
     val prefs = store()
     val place = widgetPlace(0)
     val title = widgetTitle(place)
-    if (place.local && title == "定位中…") return
+    if (place.local && title == localText("定位中…", "Locating…")) return
     val forecast = cache(place) ?: return
     val f = prefs.getBoolean("f", false)
     val rain = widgetRain(place, forecast)
     val key =
         listOf(
                 "v20",
+                weatherLanguage,
                 rain?.summary,
                 rain?.amount,
                 title,

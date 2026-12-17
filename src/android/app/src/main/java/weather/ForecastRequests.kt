@@ -1,6 +1,5 @@
 package weather.sky
 
-import android.content.Context
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.FutureTask
 import kotlinx.coroutines.Dispatchers
@@ -8,7 +7,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// Share only active requests. A new wake or resume after completion always goes online.
+// Share active requests across jobs, initial downloads and explicit retries.
 internal class ForecastRequests {
     private val active = ConcurrentHashMap<String, FutureTask<Result<Forecast>>>()
 
@@ -33,8 +32,6 @@ internal fun networkFirst(fetch: () -> Forecast, fallback: () -> Forecast?): For
             onSuccess = { ForecastResult(it, false) },
             onFailure = { ForecastResult(fallback(), true) },
         )
-
-internal fun Context.refreshOrCached(city: City) = networkFirst({ refresh(city) }, { cache(city) })
 
 // Publish each result on the caller's dispatcher without waiting for slower locations.
 internal suspend fun loadLocations(

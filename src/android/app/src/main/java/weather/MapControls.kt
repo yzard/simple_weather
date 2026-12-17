@@ -27,7 +27,13 @@ internal fun Modifier.mapGlass() =
 internal fun LayerLegend(layer: Layer, china: Boolean, f: Boolean) {
     val labels =
         when (layer) {
-            Layer.Rain -> listOf("极强", "强", "中", "弱")
+            Layer.Rain ->
+                listOf(
+                    localText("极强", "Extreme"),
+                    localText("强", "Heavy"),
+                    localText("中", "Moderate"),
+                    localText("弱", "Light"),
+                )
             Layer.Wind ->
                 listOf(120, 80, 40, 0).map { measure(Metric.Wind, it).substringBefore(" ") }
             Layer.Air -> listOf("500", "300", "200", "150", "100", "50", "0")
@@ -37,9 +43,14 @@ internal fun LayerLegend(layer: Layer, china: Boolean, f: Boolean) {
     Column(Modifier.mapGlass().padding(10.dp)) {
         Text(
             when (layer) {
-                Layer.Air -> if (china) "AQI (中)" else "AQI (美)"
-                Layer.Wind -> "风 (" + measure(Metric.Wind, 0).substringAfter(" ") + ")"
-                Layer.Heat -> if (f) "气温 (°F)" else "气温 (°C)"
+                Layer.Air ->
+                    if (china) localText("AQI (中)", "AQI (CN)")
+                    else localText("AQI (美)", "AQI (US)")
+                Layer.Wind ->
+                    localText("风 (", "Wind (") + measure(Metric.Wind, 0).substringAfter(" ") + ")"
+                Layer.Heat ->
+                    if (f) localText("气温 (°F)", "Temperature (°F)")
+                    else localText("气温 (°C)", "Temperature (°C)")
                 else -> layer.title
             },
             fontSize = 11.sp,
@@ -86,7 +97,7 @@ internal fun MapButtons(
         Column(Modifier.mapGlass()) {
             Box {
                 IconButton({ menu = true }, Modifier.size(43.dp)) {
-                    Canvas(Modifier.size(21.dp).semanticsLabel("图层")) {
+                    Canvas(Modifier.size(21.dp).semanticsLabel(localText("图层", "Layers"))) {
                         val w = size.width
                         for (i in 2 downTo 0) {
                             val y = w * (.30f + i * .21f)
@@ -121,7 +132,12 @@ internal fun MapButtons(
                         )
                     }
                     DropdownMenuItem(
-                        text = { Text(if (radar) "✓  实况雷达" else "    实况雷达") },
+                        text = {
+                            Text(
+                                if (radar) localText("✓  实况雷达", "✓  Live Radar")
+                                else localText("    实况雷达", "    Live Radar")
+                            )
+                        },
                         onClick = {
                             menu = false
                             pick(Layer.Rain, true)
@@ -130,14 +146,19 @@ internal fun MapButtons(
                     HorizontalDividerLine()
                     if (warning)
                         DropdownMenuItem(
-                            text = { Text(if (outlines) "✓  预警区域" else "预警区域") },
+                            text = {
+                                Text(
+                                    if (outlines) localText("✓  预警区域", "✓  Alert Areas")
+                                    else localText("预警区域", "Alert Areas")
+                                )
+                            },
                             onClick = {
                                 menu = false
                                 toggle()
                             },
                         )
                     DropdownMenuItem(
-                        text = { Text("Ventusky 原图 ↗") },
+                        text = { Text(localText("Ventusky 原图 ↗", "Ventusky ↗")) },
                         onClick = {
                             menu = false
                             external()
@@ -145,7 +166,7 @@ internal fun MapButtons(
                     )
                     val context = LocalContext.current
                     DropdownMenuItem(
-                        text = { Text("全球预警 ↗") },
+                        text = { Text(localText("全球预警 ↗", "Global Alerts ↗")) },
                         onClick = {
                             menu = false
                             context.openWeb(SWIC)
@@ -155,7 +176,7 @@ internal fun MapButtons(
             }
             IconButton(locate, Modifier.size(43.dp)) {
                 val arrow = remember { locationArrowPath().asComposePath() }
-                Canvas(Modifier.size(17.dp).semanticsLabel("回到城市")) {
+                Canvas(Modifier.size(17.dp).semanticsLabel(localText("回到城市", "Center on City"))) {
                     scale(size.width, size.height, pivot = Offset.Zero) {
                         drawPath(arrow, Color.White)
                     }
@@ -163,7 +184,7 @@ internal fun MapButtons(
             }
         }
         Spacer(Modifier.height(6.dp))
-        FloatingAction("地图位置列表", showPlaces) { ListGlyph() }
+        FloatingAction(localText("地图位置列表", "Map Locations"), showPlaces) { ListGlyph() }
     }
 }
 
@@ -187,9 +208,15 @@ internal fun MapPlaces(layer: Layer, f: Boolean, close: () -> Unit, pick: (City)
         ) {
             Column(Modifier.weight(1f)) {
                 Text(layer.title, fontSize = 17.sp)
-                Text("我的位置与已存城市", fontSize = 12.sp, color = Color.White.copy(.7f))
+                Text(
+                    localText("我的位置与已存城市", "My Location and Saved Cities"),
+                    fontSize = 12.sp,
+                    color = Color.White.copy(.7f),
+                )
             }
-            FloatingAction("关闭列表", close) { Icon(Icons.Default.Close, null) }
+            FloatingAction(localText("关闭列表", "Close List"), close) {
+                Icon(Icons.Default.Close, null)
+            }
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
             cities.forEach { city ->
@@ -227,8 +254,9 @@ internal fun MapPlaces(layer: Layer, f: Boolean, close: () -> Unit, pick: (City)
                             when (layer) {
                                 Layer.Air ->
                                     index?.let {
-                                        (if (data?.chinaAir() == true) "AQI (中) " else "AQI (美) ") +
-                                            it
+                                        (if (data?.chinaAir() == true)
+                                            localText("AQI (中) ", "AQI (CN) ")
+                                        else localText("AQI (美) ", "AQI (US) ")) + it
                                     }
                                 Layer.Dust -> index?.let { "$it µg/m³" }
                                 Layer.Wind ->

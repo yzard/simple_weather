@@ -94,7 +94,8 @@ internal fun ForecastFeed(
     val temp = data?.let { temperature(it.temp, f) } ?: "–°"
     val sky =
         if (data == null) "　"
-        else if (data.feelsDifferent()) "体感 " + temperature(data.value("apparent_temperature"), f)
+        else if (data.feelsDifferent())
+            localText("体感 ", "Feels Like ") + temperature(data.value("apparent_temperature"), f)
         else data.currentCondition()
     val distance by
         remember(scroll, screenDensity) {
@@ -127,7 +128,12 @@ internal fun ForecastFeed(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (place.local && title != LOCAL)
-                Text(LOCAL, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    myLocationLabel,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
             else Spacer(Modifier.height(14.dp))
             Text(
                 title,
@@ -168,8 +174,11 @@ internal fun ForecastFeed(
                             fontWeight = FontWeight.Medium,
                         )
                         Text(
-                            if (day == null) "最高 –°  最低 –°"
-                            else "最高 ${temperature(day.high,f)}  最低 ${temperature(day.low,f)}",
+                            if (day == null) localText("最高 –°  最低 –°", "H:–°  L:–°")
+                            else
+                                (if (usesChinese)
+                                    "最高 ${temperature(day.high,f)}  最低 ${temperature(day.low,f)}"
+                                else "H:${temperature(day.high,f)}  L:${temperature(day.low,f)}"),
                             fontSize = 16.sp,
                             lineHeight = 21.sp,
                         )
@@ -216,9 +225,24 @@ internal fun MeasurementLine(label: String, value: String) {
 internal fun WindSummary(data: Forecast, compact: Boolean) {
     val speed = data.value("wind_speed_10m")
     val angle = data.value("wind_direction_10m")
-    val direction = listOf("北", "东北", "东", "东南", "南", "西南", "西", "西北")[((angle + 22) / 45) % 8]
+    val direction =
+        listOf(
+            localText("北", "N"),
+            localText("东北", "NE"),
+            localText("东", "E"),
+            localText("东南", "SE"),
+            localText("南", "S"),
+            localText("西南", "SW"),
+            localText("西", "W"),
+            localText("西北", "NW"),
+        )[((angle + 22) / 45) % 8]
     GlassCard {
-        Text("风", fontSize = 12.sp, lineHeight = 16.sp, color = Color.White.copy(.7f))
+        Text(
+            localText("风", "Wind"),
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            color = Color.White.copy(.7f),
+        )
         val compass: @Composable () -> Unit = {
             Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxSize()) {
@@ -265,16 +289,25 @@ internal fun WindSummary(data: Forecast, compact: Boolean) {
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 compass()
-                Text("阵风 " + measure(Metric.Gust, data.value("wind_gusts_10m")), fontSize = 12.sp)
+                if (!data.norway)
+                    Text(
+                        localText("阵风 ", "Gusts ") +
+                            measure(Metric.Gust, data.value("wind_gusts_10m")),
+                        fontSize = 12.sp,
+                    )
             }
         } else
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    MeasurementLine("风速", measure(Metric.Wind, speed))
+                    MeasurementLine(localText("风速", "Wind Speed"), measure(Metric.Wind, speed))
                     HorizontalDividerLine()
-                    MeasurementLine("阵风", measure(Metric.Gust, data.value("wind_gusts_10m")))
+                    if (!data.norway)
+                        MeasurementLine(
+                            localText("阵风", "Gusts"),
+                            measure(Metric.Gust, data.value("wind_gusts_10m")),
+                        )
                     HorizontalDividerLine()
-                    MeasurementLine("风向", "$angle° $direction")
+                    MeasurementLine(localText("风向", "Direction"), "$angle° $direction")
                 }
                 Spacer(Modifier.width(14.dp))
                 compass()

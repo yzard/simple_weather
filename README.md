@@ -2,23 +2,55 @@
 
 English · [简体中文](README.zh-CN.md)
 
-A Chinese-language Android weather app for phones and foldables. Check the next hour of rain or snow, compare cities, and explore weather maps. Built with Kotlin and Jetpack Compose for Android 8.0 and later.
+Simple Weather brings the look and feel of **iOS Weather** to Android. Animated skies, collapsing cards, hourly forecasts, precipitation charts and home screen widgets closely follow the iOS design. Unfold a phone to see conditions and the forecast side by side. This independent project uses different data sources, so forecasts may differ from Apple Weather.
+
+**[Download the latest APK](https://github.com/yzard/simple_weather/releases/latest/download/weather.apk)** · [All releases and SHA-256 checksums](https://github.com/yzard/simple_weather/releases)
+
+Install on Android 8.0 or later. **No Docker or server required.** The interface follows your system language, using Chinese for Chinese locales and English elsewhere. On Android 13 or later, choose English or Chinese in Android’s per-app language settings.
+
+Moving from a debug build? Export your cities before uninstalling it. The first official release uses a different signing key. Uninstalling clears local data, so set up widgets and alerts again. Subsequent official releases install over the previous version.
 
 | Phone · 384 dp | Unfolded layout · 768 dp |
 | :---: | :---: |
-| <img src="docs/images/phone.png" width="260" alt="Shanghai forecast, hourly conditions and daily temperature ranges"> | <img src="docs/images/fold.png" width="520" alt="Shanghai in two panes with current conditions and an independent forecast column"> |
+| <img src="docs/images/en-phone.png" width="260" alt="Shanghai forecast, hourly conditions and daily temperature ranges"> | <img src="docs/images/en-fold.png" width="520" alt="Shanghai in two panes with current conditions and an independent forecast column"> |
 
 Captured in the Android 15 emulator with Shanghai selected. The wide screenshot simulates the available space on an unfolded phone. Tap either image to see the original resolution.
+
+## Home screen widgets
+
+| Forecast widgets · 2×2, 2×4 and 4×4 | Next-hour precipitation |
+| :---: | :---: |
+| <img src="docs/images/en-widgets.png" width="320" alt="Shanghai widgets showing current conditions, hourly weather and the five-day forecast"> | <img src="docs/images/en-rain.png" width="320" alt="Simulated precipitation timing and minute bars in all three widget sizes"> |
+
+Captured in **Locations → ⋯ → Previews & Tests** with Shanghai selected. The precipitation preview uses simulated data.
 
 ## Explore the forecast
 
 - **Swipe between places.** Open the list at bottom right to search for a city. With location enabled, the arrow marks your local forecast. Fixed cities work without location permission.
 - **Scroll for details.** Cards collapse to a single line as they reach the top. Tap a day for hourly trends, sunset for daylight hours or the Moon for a phase calendar. Wide windows can show two independently scrollable panes.
 - **Open the map** at bottom left. Switch between radar, forecast precipitation, wind, temperature, AQI and PM2.5. Pinch to zoom. A blank radar area can mean missing coverage.
-- **Add a widget** from your launcher's widget picker under 天气. Choose current conditions (2 × 2), six hours (4 columns × 2 rows), or a five-day outlook (4 × 4). Rain and snow can replace the hourly view with a precipitation chart.
-- **Customize the app** in 位置列表 → ⋯. Choose 单位 for units, 通知 for alerts, or 预览与测试 for weather effects, widgets and test notifications.
+- **Add a widget** from your launcher's widget picker under Weather. Choose current conditions (2 × 2), six hours (4 columns × 2 rows), or a five-day outlook (4 × 4). Rain and snow can replace the hourly view with a precipitation chart.
+- **Customize the app** in Locations → ⋯. Choose Units for units, Notifications for alerts, or Previews & Tests for weather effects, widgets and test notifications.
 
-## Build and install
+## Refresh and sources
+
+The app, location list and widgets read saved forecasts on open or screen wake. A new location with no forecast is queued for background initialization. Choose **Locations → ⋯ → Refresh Current Location** for a manual update. Android schedules an hourly job, with up to four locations per run and 96 city attempts per rolling day per installation. A manual retry has a one-minute cooldown. Alerts and rain monitoring have separate schedules. Map fields and climate history load on demand.
+
+For matching locations, daily high, low and conditions use official reports via the [WMO World Weather Information Service](https://worldweather.wmo.int). Tap the daily source below the map footer for dates and fields. Other fields use Open-Meteo, or MET Norway when unavailable. The latter receives coordinates rounded to three decimal places. In fallback mode, unavailable probabilities, UV, gusts and visibility may be absent. [Sources and usage limits](docs/credits.md)
+
+## Optional Docker relay
+
+The standalone APK supports forecasts, maps, widgets and periodic checks for alerts and precipitation. Run the relay on a NAS or server if you want the phone to learn about bulletin or radar updates sooner. The phone listens over HTTPS long polling and decides locally when to notify you. A relay cannot wake a force-stopped app.
+
+```sh
+docker pull ghcr.io/yzard/simple_weather:latest
+```
+
+Follow the [deployment and pairing guide](docs/relay.md) to configure HTTPS, authorize a device fingerprint and subscribe. Official APKs have no preset relay. Your relay receives subscribed coordinates and alert types.
+
+## Build from source
+
+Each push to `main` triggers the [APK release workflow](.github/workflows/release-apk.yml). After tests, lint and signature checks pass, it publishes `weather.apk` and `weather.apk.sha256` to GitHub Releases. The following steps are for local builds only.
 
 Install Docker with Linux amd64 support and the Android platform tools. Run from the checkout root. The first build downloads the SDK image and Gradle dependencies. The repository includes 25 local HEVC sky clips.
 
@@ -33,7 +65,7 @@ The build script runs release unit tests, lint, assembly and signature verificat
 
 ## Location and alerts
 
-In 位置列表 → ⋯ → 编辑列表, use 定位权限与精度 to open Android app settings. Choose approximate or precise location under Permissions → Location where supported. With automatic following enabled, opening or resuming the app, including via a widget, requests a one-time fix. Simply viewing a widget does not request location.
+In Locations → ⋯ → Edit List, use Location Permissions to open Android app settings. Choose approximate or precise location under Permissions → Location where supported. With automatic following enabled, opening or resuming the app, including via a widget, requests a one-time fix. Simply viewing a widget does not request location.
 
 Search terms go to geocoding services. Weather providers receive coordinates for the requested places. Widgets and subscriptions reuse saved coordinates, which may be precise. An optional [self-hosted relay](docs/relay.md) receives subscribed coordinates and alert types. Public builds have no preset relay.
 

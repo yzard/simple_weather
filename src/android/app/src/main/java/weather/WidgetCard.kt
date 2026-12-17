@@ -23,10 +23,10 @@ fun widgetHours(forecast: Forecast) =
     forecast.upcoming.filter { it.time.isAfter(forecast.displayTime) }.take(6)
 
 fun widgetHeader(place: City, resolvedKey: String?, district: String?): String =
-    if (!place.local) place.name
+    if (!place.local) place.displayName
     else
         district?.trim()?.takeIf { resolvedKey == place.key && it.isNotEmpty() && it != LOCAL }
-            ?: "定位中…"
+            ?: localText("定位中…", "Locating…")
 
 private fun face(weight: Int): Typeface =
     if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, weight, false)
@@ -134,12 +134,20 @@ fun Canvas.compactWidget(
     val top = h * (if (wide) .15f else .143f)
     text.title(title, place.local, pad, top, titleSize, if (wide) w * .68f else w - 2 * pad)
     if (data == null) {
-        text.line("轻触加载天气", pad, .72f * h, 14f * unit, w - 2 * pad, left, mediumWeight)
+        text.line(
+            localText("轻触加载天气", "Tap to load"),
+            pad,
+            .72f * h,
+            14f * unit,
+            w - 2 * pad,
+            left,
+            mediumWeight,
+        )
         return
     }
     val today = data.days.first()
     fun t(value: Int) = temperature(value, f)
-    val highLow = "最高" + t(today.high) + "  最低" + t(today.low)
+    val highLow = localText("最高", "H:") + t(today.high) + localText("  最低", "  L:") + t(today.low)
     val tempY = h * (if (wide) .332f else .365f)
     text.line(
         t(data.temp),
@@ -163,17 +171,41 @@ fun Canvas.compactWidget(
     if (!wide) {
         val icon = 22f * unit
         symbol(data.code, data.daylight, pad + icon * .44f, h * .638f, icon)
-        text.line(data.currentCondition(), pad, h * .774f, 14.5f * unit, w - 2 * pad, left, semibold)
+        text.line(
+            data.currentCondition(),
+            pad,
+            h * .774f,
+            14.5f * unit,
+            w - 2 * pad,
+            left,
+            semibold,
+        )
         text.line(highLow, pad, h * .902f, 12.5f * unit, w - 2 * pad, left, mediumWeight)
         if (data.projected || data.age() > 90)
-            text.line("缓存", w - pad, h * .64f, 10f * unit, w * .27f, right, mediumWeight)
+            text.line(
+                localText("缓存", "Saved"),
+                w - pad,
+                h * .64f,
+                10f * unit,
+                w * .27f,
+                right,
+                mediumWeight,
+            )
         return
     }
     val edge = w - pad
     val icon = 20f * unit
     symbol(data.code, data.daylight, edge - icon * .44f, top, icon)
     if (data.projected || data.age() > 90)
-        text.line("缓存", edge - icon * 1.2f, top, 10f * unit, w * .12f, right, mediumWeight)
+        text.line(
+            localText("缓存", "Saved"),
+            edge - icon * 1.2f,
+            top,
+            10f * unit,
+            w * .12f,
+            right,
+            mediumWeight,
+        )
     text.line(data.currentCondition(), edge, h * .292f, 14f * unit, w * .46f, right, mediumWeight)
     text.line(highLow, edge, h * .399f, 13f * unit, w * .46f, right, mediumWeight)
     val column = w * .161f
@@ -181,7 +213,15 @@ fun Canvas.compactWidget(
     widgetHours(data).forEachIndexed { i, a ->
         val x = w * .5f + (i - 2.5f) * column
         text.paint.alpha = 218
-        text.line("${a.time.hour}时", x, h * .568f, 12f * font, column * .94f, center, semibold)
+        text.line(
+            (if (usesChinese) "${a.time.hour}时" else "${a.time.hour}:00"),
+            x,
+            h * .568f,
+            12f * font,
+            column * .94f,
+            center,
+            semibold,
+        )
         text.paint.alpha = 255
         symbol(a.code, a.day, x, h * .712f, 22f * font)
         text.line(t(a.temp), x, h * .874f, 14f * font, column * .94f, center, semibold)
@@ -209,7 +249,7 @@ fun Canvas.dailyWidget(w: Float, h: Float, data: Forecast, f: Boolean) {
         val top = y - row * .5f
         drawLine(pad, top, w - pad, top, line)
         text.line(
-            if (index == 0) "今天" else d.label(),
+            if (index == 0) localText("今天", "Today") else d.label(),
             pad,
             y,
             size * 14f,
@@ -258,7 +298,7 @@ private fun Canvas.drawPrecipitation(
     val base = if (wide) .822f else .86f
     val size = if (wide) 12.5f * unit else 11f * unit
     text.line(
-        if (wide) "下一小时降水" else "一小时",
+        if (wide) localText("下一小时降水", "Next Hour") else localText("一小时", "1 hr"),
         pad,
         h * header,
         size,
@@ -267,7 +307,7 @@ private fun Canvas.drawPrecipitation(
         mediumWeight,
     )
     text.line(
-        "约 " + rain.amount,
+        localText("约 ", "~") + rain.amount,
         w - pad,
         h * header,
         size,

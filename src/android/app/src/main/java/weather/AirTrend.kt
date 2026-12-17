@@ -47,11 +47,14 @@ fun AirTrend(place: City, aqi: Int, cn: Boolean) {
                 else air.optJSONArray("us_aqi")?.optInt(i - 24, -1) ?: -1
             if (previous >= 0)
                 Text(
-                    "昨天同时段 AQI $previous  ·  " +
+                    (if (usesChinese) "昨天同时段 AQI $previous  ·  "
+                    else "Yesterday at this time · AQI $previous · ") +
                         when {
-                            aqi > previous -> "升高 ${aqi-previous}"
-                            aqi < previous -> "降低 ${previous-aqi}"
-                            else -> "持平"
+                            aqi > previous ->
+                                (if (usesChinese) "升高 ${aqi-previous}" else "Up ${aqi-previous}")
+                            aqi < previous ->
+                                (if (usesChinese) "降低 ${previous-aqi}" else "Down ${previous-aqi}")
+                            else -> localText("持平", "Unchanged")
                         }
                 )
             Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -64,7 +67,10 @@ fun AirTrend(place: City, aqi: Int, cn: Boolean) {
                 val high = numbers.filter { it.isFinite() }.maxOrNull()?.coerceAtLeast(1.0)
                 if (high != null && numbers.first().isFinite()) {
                     Text(
-                        "${fields[key]}   ${numbers.first()} µg/m³   ·   未来 ${numbers.size} 小时",
+                        (if (usesChinese)
+                            "${fields[key]}   ${numbers.first()} µg/m³   ·   未来 ${numbers.size} 小时"
+                        else
+                            "${fields[key]}   ${numbers.first()} µg/m³   ·   Next ${numbers.size} h"),
                         fontSize = 13.sp,
                     )
                     Canvas(Modifier.fillMaxWidth().height(54.dp)) {
@@ -79,18 +85,38 @@ fun AirTrend(place: City, aqi: Int, cn: Boolean) {
                                 )
                         }
                     }
-                } else Text("此污染物数据暂缺")
+                } else Text(localText("此污染物数据暂缺", "No readings for this pollutant"))
             }
         }
     }
     Text(
         when {
-            aqi > 300 -> "避免户外体力活动，留意当地健康警报。"
-            aqi > 200 -> "尽量改为室内活动，敏感人群避免户外体力活动。"
-            aqi > 150 -> "减少长时间或剧烈户外活动，敏感人群尽量避免。"
-            aqi > 100 -> "敏感人群宜减少长时间或剧烈户外活动。"
-            aqi > 50 -> "异常敏感者可适当缩短户外活动时间。"
-            else -> "空气质量良好。"
+            aqi > 300 ->
+                localText(
+                    "避免户外体力活动，留意当地健康警报。",
+                    "Avoid physical activity outdoors. Check local health alerts.",
+                )
+            aqi > 200 ->
+                localText(
+                    "尽量改为室内活动，敏感人群避免户外体力活动。",
+                    "Move activities indoors. Sensitive groups should avoid outdoor exertion.",
+                )
+            aqi > 150 ->
+                localText(
+                    "减少长时间或剧烈户外活动，敏感人群尽量避免。",
+                    "Limit prolonged or strenuous outdoor activity. Sensitive groups should avoid it.",
+                )
+            aqi > 100 ->
+                localText(
+                    "敏感人群宜减少长时间或剧烈户外活动。",
+                    "Sensitive groups should limit prolonged or strenuous outdoor activity.",
+                )
+            aqi > 50 ->
+                localText(
+                    "异常敏感者可适当缩短户外活动时间。",
+                    "Unusually sensitive people may want to spend less time outdoors.",
+                )
+            else -> localText("空气质量良好。", "Air quality is good.")
         },
         Modifier.padding(top = 8.dp),
         fontSize = 14.sp,

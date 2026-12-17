@@ -19,7 +19,7 @@ fun CompactForecast(city: City, data: Forecast?, f: Boolean, next: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            city.name,
+            city.displayName,
             Modifier.clickable { next() }.padding(5.dp),
             fontSize = 15.sp,
             textAlign = TextAlign.Center,
@@ -31,13 +31,16 @@ fun CompactForecast(city: City, data: Forecast?, f: Boolean, next: () -> Unit) {
             }
             Text(data.currentCondition())
             Text(
-                "高 " +
+                localText("高 ", "H:") +
                     temperature(data.days[0].high, f) +
-                    "  低 " +
+                    localText("  低 ", "  L:") +
                     temperature(data.days[0].low, f),
                 fontSize = 13.sp,
             )
-            Text("降水 ${data.upcoming.firstOrNull()?.rain?:0}%")
+            Text(
+                (if (usesChinese) "降水 ${data.upcoming.firstOrNull()?.rain?:0}%"
+                else "Precip. ${data.upcoming.firstOrNull()?.rain?:0}%")
+            )
             data.upcoming.drop(1).take(6).forEach { h ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(clock(h.time) + "  ", fontSize = 13.sp)
@@ -45,8 +48,8 @@ fun CompactForecast(city: City, data: Forecast?, f: Boolean, next: () -> Unit) {
                     Text("  " + temperature(h.temp, f), fontSize = 13.sp)
                 }
             }
-            Text("更新 " + clock(data.updated), fontSize = 12.sp)
-        } else Text("暂无数据")
-        TextButton(next) { Text("下一城市") }
+            Text(localText("更新 ", "Updated ") + clock(data.updated), fontSize = 12.sp)
+        } else Text(localText("暂无数据", "Unavailable"))
+        TextButton(next) { Text(localText("下一城市", "Next city")) }
     }
 }

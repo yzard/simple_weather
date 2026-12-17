@@ -237,12 +237,16 @@ fun EffectsPreview(close: () -> Unit) {
             Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("天气效果预览", Modifier.weight(1f), fontSize = 18.sp)
+                Text(localText("天气效果预览", "Weather Effects"), Modifier.weight(1f), fontSize = 18.sp)
                 if (scene != SkyScene.Dawn && scene != SkyScene.Dusk)
                     TextButton(onClick = { day = !day }) {
-                        Text(if (day) "切到夜晚" else "切到白天", color = Color.White)
+                        Text(
+                            if (day) localText("切到夜晚", "Switch to Night")
+                            else localText("切到白天", "Switch to Day"),
+                            color = Color.White,
+                        )
                     }
-                TextButton(onClick = close) { Text("完成", color = Color.White) }
+                TextButton(onClick = close) { Text(localText("完成", "Done"), color = Color.White) }
             }
             Text(scene.label, Modifier.align(Alignment.CenterHorizontally), fontSize = 28.sp)
             Spacer(Modifier.weight(1f))
@@ -295,7 +299,9 @@ fun EffectsPreview(close: () -> Unit) {
                                 }
                         }
                         Text(
-                            if (ValueAnimator.areAnimatorsEnabled()) "上下滑动查看更多天气" else "系统已关闭动画",
+                            if (ValueAnimator.areAnimatorsEnabled())
+                                localText("上下滑动查看更多天气", "Scroll for more weather")
+                            else localText("系统已关闭动画", "System animations are off"),
                             color = Color.White.copy(.7f),
                             fontSize = 12.sp,
                         )

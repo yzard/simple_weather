@@ -9,28 +9,30 @@ class ForecastRequestsTest {
     private val forecast = Forecast(File("../../../tests/android/shanghai.json").readText())
 
     @Test
-    fun consecutiveWakesAndResumeEachFetchEvenWhenObservationTimeIsIdentical() {
-        val requests = ForecastRequests()
-        var calls = 0
-        repeat(3) {
-            val result =
-                networkFirst(
-                    {
-                        requests.load(shanghai.key) {
-                            calls++
-                            forecast
-                        }
-                    },
-                    { error("Unexpected cache read") },
-                )
-            assertSame(forecast, result.forecast)
-            assertFalse(result.offline)
+    fun openingCachedWeatherNeverFetchesEvenWhenStale() {
+        for (last in listOf(null, 0L, 1L)) {
+            assertFalse(allowedForecast(ForecastTrigger.Open, true, 48 * HOUR_MS, last, 0))
         }
-        assertEquals(3, calls)
+        assertTrue(allowedForecast(ForecastTrigger.Open, false, 0, null, 0))
+        assertFalse(allowedForecast(ForecastTrigger.Open, false, HOUR_MS - 1, 0, 1))
     }
 
     @Test
-    fun failedRequestFallsBackAndNextWakeRetries() {
+    fun persistedAttemptsExpireIndividuallyAndIncludeFailures() {
+        val now = 25 * HOUR_MS
+        val restored = recentAttempts("${HOUR_MS},${HOUR_MS+1},${now-1}", now)
+        assertEquals(listOf(HOUR_MS + 1, now - 1), restored)
+        assertFalse(allowedForecast(ForecastTrigger.Scheduled, true, now, now - HOUR_MS + 1, 2))
+        assertTrue(allowedForecast(ForecastTrigger.Scheduled, true, now, now - HOUR_MS, 95))
+        assertFalse(allowedForecast(ForecastTrigger.Manual, true, now, now - 59_999, 2))
+        assertTrue(allowedForecast(ForecastTrigger.Manual, true, now, now - 60_000, 2))
+        for (trigger in ForecastTrigger.entries) assertFalse(
+            allowedForecast(trigger, false, now, null, 96)
+        )
+    }
+
+    @Test
+    fun failedRequestFallsBackWithoutPoisoningLaterWork() {
         val requests = ForecastRequests()
         val failed =
             networkFirst(

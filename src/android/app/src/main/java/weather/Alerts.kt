@@ -76,8 +76,9 @@ fun parseCap(xml: String, link: String, geometry: JSONObject, now: Instant): Sig
             .filter { it.field("category") in listOf("Met", "Geo", "Env", "Fire", "Safety") }
             .maxByOrNull {
                 when (it.field("language").take(2)) {
-                    "zh" -> 2
-                    "en" -> 1
+                    weatherLanguage -> 2
+                    "en",
+                    "zh" -> 1
                     else -> 0
                 }
             } ?: return null
@@ -113,7 +114,7 @@ fun parseCap(xml: String, link: String, geometry: JSONObject, now: Instant): Sig
 
 data class Bulletin(val signals: List<Signal>, val incomplete: Boolean)
 
-suspend fun bulletin(place: City): Bulletin =
+internal suspend fun worldBulletin(place: City): Bulletin =
     withContext(Dispatchers.IO) {
         val response = JSONObject(fetch(warningQuery(place)))
         val features = response.getJSONArray("features")
@@ -187,7 +188,11 @@ fun Context.sendNotices(place: City, signals: List<Signal>) {
     )
         return
     manager.createNotificationChannel(
-        NotificationChannel(CHANNEL, "气象预警", NotificationManager.IMPORTANCE_HIGH)
+        NotificationChannel(
+            CHANNEL,
+            localText("气象预警", "Weather Alerts"),
+            NotificationManager.IMPORTANCE_HIGH,
+        )
     )
     if (manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE)
         return
@@ -210,10 +215,12 @@ fun Context.sendNotices(place: City, signals: List<Signal>) {
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setCategory(Notification.CATEGORY_STATUS)
             .setContentTitle(
-                place.name +
+                place.displayName +
                     " · " +
                     first.event +
-                    if (fresh.size > 1) " 等 ${fresh.size} 条预警" else ""
+                    if (fresh.size > 1)
+                        (if (usesChinese) " 等 ${fresh.size} 条预警" else " · ${fresh.size} alerts")
+                    else ""
             )
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
@@ -241,7 +248,7 @@ class AlertService : JobService() {
                 for (place in saved().filter { subscribed(it) }) {
                     ensureActive()
                     try {
-                        val report = bulletin(place)
+                        val report = updatedBulletin(place)
                         sendNotices(place, report.signals)
                         retry = retry || report.incomplete
                     } catch (e: CancellationException) {
@@ -265,7 +272,12 @@ fun Context.openWeb(address: String) {
     try {
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)))
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(this, "请先安装浏览器", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+                this,
+                localText("请先安装浏览器", "Install a web browser first"),
+                Toast.LENGTH_SHORT,
+            )
+            .show()
     }
 }
 
@@ -294,24 +306,36 @@ fun WarningCard(
                 context.sendNotices(place, list)
                 if (context.useCloud()) context.updateWatch()
             }
-        } else Toast.makeText(context, "系统未能安排后台检查", Toast.LENGTH_LONG).show()
+        } else
+            Toast.makeText(
+                    context,
+                    localText("系统未能安排后台检查", "Could not schedule background checks"),
+                    Toast.LENGTH_LONG,
+                )
+                .show()
     }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
             if (it) change(true)
-            else Toast.makeText(context, "未启用通知，可在系统设置中打开", Toast.LENGTH_LONG).show()
+            else
+                Toast.makeText(
+                        context,
+                        localText("未启用通知，可在系统设置中打开", "Enable notifications in Settings"),
+                        Toast.LENGTH_LONG,
+                    )
+                    .show()
         }
     val headline =
         when {
             list.isNotEmpty() -> list.first().title
-            loading -> "正在查询区域预警…"
-            report == null || report.incomplete -> "预警数据暂不可用"
-            else -> "此坐标暂无匹配的预警"
+            loading -> localText("正在查询区域预警…", "Checking local alerts…")
+            report == null || report.incomplete -> localText("预警数据暂不可用", "Alerts unavailable")
+            else -> localText("此坐标暂无匹配的预警", "No matching alerts for this location")
         }
     val headlineContent: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().clickable { show = true }) {
             Text(
-                if (embedded) "⚠  $headline" else "⚠  恶劣天气",
+                if (embedded) "⚠  $headline" else localText("⚠  恶劣天气", "⚠  Severe Weather"),
                 fontSize = 16.sp,
                 lineHeight = 21.sp,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
@@ -328,7 +352,10 @@ fun WarningCard(
     }
     if (list.isNotEmpty()) {
         if (embedded) headlineContent()
-        else FoldingSurface(14.dp, 10.dp, true, "天气提醒", null) { headlineContent() }
+        else
+            FoldingSurface(14.dp, 10.dp, true, localText("天气提醒", "Weather Notifications"), null) {
+                headlineContent()
+            }
     } else
         GlassCard {
             Row(
@@ -337,14 +364,20 @@ fun WarningCard(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "气象预警  ·  WMO",
+                        (if (usesChinese)
+                            "气象预警  ·  ${if (nwsCandidate(place)) "WMO + NWS" else "WMO"}"
+                        else "Weather Alerts · ${if (nwsCandidate(place)) "WMO + NWS" else "WMO"}"),
                         color = if (list.isEmpty()) Color.White.copy(.76f) else Color(0xffffce67),
                         fontSize = 14.sp,
                     )
                     Text(headline, fontSize = 16.sp, maxLines = 3)
                 }
                 TextButton(onClick = { show = true }) {
-                    Text(if (list.isEmpty()) "设置" else "${list.size} 条 ›", color = Color.White)
+                    Text(
+                        if (list.isEmpty()) localText("设置", "Settings")
+                        else (if (usesChinese) "${list.size} 条 ›" else "${list.size} ›"),
+                        color = Color.White,
+                    )
                 }
             }
         }
@@ -359,7 +392,11 @@ fun WarningCard(
                     .padding(horizontal = 22.dp, vertical = 12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(place.name + " · 预警通知", Modifier.weight(1f), fontSize = 22.sp)
+                    Text(
+                        place.displayName + localText(" · 预警通知", " · Alerts"),
+                        Modifier.weight(1f),
+                        fontSize = 22.sp,
+                    )
                     Switch(
                         enabled,
                         { on ->
@@ -376,42 +413,84 @@ fun WarningCard(
                     )
                 }
                 RainSettings(place)
-                Text("开启后按保存的坐标定期检查，计划每 15 分钟一次。系统省电和网络可能延迟通知。请以当地政府和气象部门发布为准。", fontSize = 14.sp)
+                Text(
+                    localText(
+                        "开启后按保存的坐标定期检查，计划每 15 分钟一次。系统省电和网络可能延迟通知。请以当地政府和气象部门发布为准。",
+                        "Checks saved coordinates about every 15 minutes. Battery and network restrictions may delay alerts. Follow local authorities and weather services.",
+                    ),
+                    fontSize = 14.sp,
+                )
                 if (
                     enabled &&
                         !context
                             .getSystemService(NotificationManager::class.java)
                             .areNotificationsEnabled()
                 )
-                    Text("系统通知已关闭，请在设置中开启。", color = Color.Yellow)
+                    Text(
+                        localText(
+                            "系统通知已关闭，请在设置中开启。",
+                            "Notifications are off. Enable them in Settings.",
+                        ),
+                        color = Color.Yellow,
+                    )
                 key(enabled) { LiveSettings(place, enabled) }
                 if (list.isEmpty()) Text(headline, Modifier.padding(vertical = 12.dp))
-                if (report?.incomplete == true) Text("部分预警未能加载", color = Color.Yellow)
-                val format = DateTimeFormatter.ofPattern("MM月dd日 HH:mm").withZone(zone)
+                if (report?.incomplete == true)
+                    Text(
+                        localText("部分预警未能加载", "Some alerts could not be loaded"),
+                        color = Color.Yellow,
+                    )
+                val format =
+                    DateTimeFormatter.ofPattern(localText("MM月dd日 HH:mm", "MMM d HH:mm"))
+                        .withZone(zone)
                 list.forEach { notice ->
                     DividerLine()
                     Text(notice.title, fontSize = 19.sp)
-                    val level = listOf("未标注", "轻微", "中等", "严重", "极端")[notice.level]
+                    val level =
+                        listOf(
+                            localText("未标注", "Unknown"),
+                            localText("轻微", "Minor"),
+                            localText("中等", "Moderate"),
+                            localText("严重", "Severe"),
+                            localText("极端", "Extreme"),
+                        )[notice.level]
                     Text(
-                        "${notice.issuer} · ${notice.area}\nCAP $level · 发布 ${format.format(notice.sent)}",
+                        (if (usesChinese)
+                            "${notice.issuer} · ${notice.area}\nCAP $level · 发布 ${format.format(notice.sent)}"
+                        else
+                            "${notice.issuer} · ${notice.area}\nCAP $level · Issued ${format.format(notice.sent)}"),
                         color = Color(0xffffcc66),
                     )
-                    notice.expires?.let { Text("有效至 ${format.format(it)}") }
+                    notice.expires?.let {
+                        Text(
+                            (if (usesChinese) "有效至 ${format.format(it)}"
+                            else "Until ${format.format(it)}")
+                        )
+                    }
                     Text(notice.body, Modifier.padding(vertical = 10.dp))
-                    TextButton(onClick = { context.openWeb(notice.link) }) { Text("查看原始 CAP 公告") }
+                    TextButton(onClick = { context.openWeb(notice.link) }) {
+                        Text(localText("查看原始公告", "Original bulletin"))
+                    }
                     TextButton({
                         context.openWeb(
                             "https://www.bing.com/news/search?q=" +
-                                Uri.encode(place.name + " " + notice.event)
+                                Uri.encode(place.displayName + " " + notice.event)
                         )
                     }) {
-                        Text("搜索相关新闻 ↗")
+                        Text(localText("搜索相关新闻 ↗", "Related news ↗"))
                     }
                 }
-                Text("世界气象组织 SWIC 汇集各地发布机构的预警。并非所有地区都提供完整数据，无匹配不表示没有风险。")
+                Text(
+                    localText(
+                        "世界气象组织 SWIC 汇集各地发布机构的预警。并非所有地区都提供完整数据，无匹配不表示没有风险。",
+                        "WMO SWIC collects official warnings. Coverage varies. No matches does not mean there is no risk.",
+                    )
+                )
                 Row {
-                    TextButton(onClick = { context.openWeb(SWIC) }) { Text("全球预警地图") }
-                    TextButton(onClick = retry) { Text("刷新") }
+                    TextButton(onClick = { context.openWeb(SWIC) }) {
+                        Text(localText("全球预警地图", "Global warning map"))
+                    }
+                    TextButton(onClick = retry) { Text(localText("刷新", "Refresh")) }
                 }
             }
         }

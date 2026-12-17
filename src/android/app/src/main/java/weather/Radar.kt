@@ -53,7 +53,7 @@ fun radarImage(city: City, scan: Scan?): Bitmap {
             connectTimeout = 6500
             readTimeout = 9000
         }
-        .getInputStream()
+        .weatherStream()
         .use { requireNotNull(BitmapFactory.decodeStream(it)) }
         .also {
             require(it.width == 512 && it.height == 512)
@@ -141,9 +141,11 @@ data class Outlook(val start: Long, val rates: List<Double>, val radar: Boolean)
     fun caption(): String {
         val n = change
         return when {
-            n != null -> "约 ${n} 分钟后" + if (wet) "降水结束" else "开始降水"
-            wet -> "预计未来一小时持续降水"
-            else -> "未来一小时暂无明显降水"
+            n != null ->
+                (if (usesChinese) "约 ${n} 分钟后" else "In about ${n} min, precipitation ") +
+                    if (wet) localText("降水结束", "will end") else localText("开始降水", "will start")
+            wet -> localText("预计未来一小时持续降水", "Precipitation throughout the next hour")
+            else -> localText("未来一小时暂无明显降水", "No significant precipitation in the next hour")
         }
     }
 }
