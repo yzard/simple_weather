@@ -284,61 +284,55 @@ private val requests = ForecastRequests()
 
 internal fun Context.readForecast(place: City, trigger: ForecastTrigger): ForecastResult {
     val cached = cache(place)
-    if (trigger == ForecastTrigger.Open) {
-        if (cached == null) scheduleMissingForecasts(place)
-        return ForecastResult(cached, cached == null)
-    }
-    return networkFirst(
-        {
-            requests.load(place.key) {
-                if (!reserveForecast(place, trigger, cached != null))
-                    throw java.io.IOException("Forecast deferred")
-                android.util.Log.i("WeatherRefresh", "Requesting city forecast: $trigger")
-                val national = runCatching { officialForecast(place) }.getOrNull()
-                val source =
-                    if (store().getString("country:" + place.key, null) == "NO") {
-                        try {
-                            norwayForecast(place, cached)
-                        } catch (failure: java.io.IOException) {
-                            downloadForecast(place)
-                        }
-                    } else
-                        try {
-                            downloadForecast(place)
-                        } catch (failure: java.io.IOException) {
-                            android.util.Log.w(
-                                "WeatherRefresh",
-                                "Open-Meteo unavailable: ${failure.javaClass.simpleName}",
-                            )
-                            norwayForecast(place, cached)
-                        } catch (failure: org.json.JSONException) {
-                            norwayForecast(place, cached)
-                        }
-                val now = Instant.now()
-                val root = source.root
-                if (national != null) {
-                    runCatching {
-                            mergeOfficial(root, national, now.atZone(source.zone).toLocalDate())
-                        }
-                        .onFailure {
-                            android.util.Log.w(
-                                "WeatherRefresh",
-                                "Invalid official fields: ${it.javaClass.simpleName}",
-                            )
-                        }
-                }
-                val raw = root.toString()
-                val parsed = Forecast(raw, now, place)
-                store().edit().putString(place.key, raw).apply()
-                android.util.Log.i(
-                    "WeatherRefresh",
-                    "Received forecast: official=${root.has("official")}, supplement=${if(source.norway) "MET Norway" else "Open-Meteo"}",
-                )
-                parsed
+    return forecastForTrigger(trigger, cached) {
+        requests.load(place.key) {
+            if (!reserveForecast(place, trigger, cached != null))
+                throw java.io.IOException("Forecast deferred")
+            android.util.Log.i("WeatherRefresh", "Requesting city forecast: $trigger")
+            val national = runCatching { officialForecast(place) }.getOrNull()
+            val source =
+                if (store().getString("country:" + place.key, null) == "NO") {
+                    try {
+                        norwayForecast(place, cached)
+                    } catch (failure: java.io.IOException) {
+                        downloadForecast(place)
+                    }
+                } else
+                    try {
+                        downloadForecast(place)
+                    } catch (failure: java.io.IOException) {
+                        android.util.Log.w(
+                            "WeatherRefresh",
+                            "Open-Meteo unavailable: ${failure.javaClass.simpleName}",
+                        )
+                        norwayForecast(place, cached)
+                    } catch (failure: org.json.JSONException) {
+                        norwayForecast(place, cached)
+                    }
+            val now = Instant.now()
+            val root = source.root
+            if (national != null) {
+                runCatching {
+                        mergeOfficial(root, national, now.atZone(source.zone).toLocalDate())
+                    }
+                    .onFailure {
+                        android.util.Log.w(
+                            "WeatherRefresh",
+                            "Invalid official fields: ${it.javaClass.simpleName}",
+                        )
+                    }
             }
-        },
-        { cached },
-    )
+            val raw = root.toString()
+            val parsed = Forecast(raw, now, place)
+            store().edit().putString(place.key, raw).apply()
+            android.util.Log.i(
+                "WeatherRefresh",
+                "Received forecast: official=${root.has("official")}, supplement=${if(source.norway) "MET Norway" else "Open-Meteo"}",
+            )
+            if (trigger == ForecastTrigger.Open) applicationContext.refreshInitialBulletin(place)
+            parsed
+        }
+    }
 }
 
 private fun Context.downloadForecast(place: City): Forecast {

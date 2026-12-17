@@ -26,7 +26,7 @@ Captured in **Locations → ⋯ → Previews & Tests** with Shanghai selected. T
 
 ## Explore the forecast
 
-- **Swipe between places.** Open the list at bottom right to search for a city. With location enabled, the arrow marks your local forecast. Fixed cities work without location permission.
+- **Swipe between places.** Open the list at bottom right to search for a city. With location enabled, the arrow marks your local forecast. Fixed cities work without location permission. Swipe left on a saved city and tap the red **Delete** button to remove it.
 - **Scroll for details.** Cards collapse to a single line as they reach the top. Tap a day for hourly trends, sunset for daylight hours or the Moon for a phase calendar. Wide windows can show two independently scrollable panes.
 - **Open the map** at bottom left. Switch between radar, forecast precipitation, wind, temperature, AQI and PM2.5. Pinch to zoom. A blank radar area can mean missing coverage.
 - **Add a widget** from your launcher's widget picker under Weather. Choose current conditions (2 × 2), six hours (4 columns × 2 rows), or a five-day outlook (4 × 4). Rain and snow can replace the hourly view with a precipitation chart.
@@ -34,7 +34,7 @@ Captured in **Locations → ⋯ → Previews & Tests** with Shanghai selected. T
 
 ## Refresh and sources
 
-The app, location list and widgets read saved forecasts on open or screen wake. A new location with no forecast is queued for background initialization. Choose **Locations → ⋯ → Refresh Current Location** for a manual update. Android schedules an hourly job, with up to four locations per run and 96 city attempts per rolling day per installation. A manual retry has a one-minute cooldown. Alerts and rain monitoring have separate schedules. Map fields and climate history load on demand.
+The app, location list and widgets read saved forecasts on open or screen wake. When a place has no saved forecast, opening it starts an asynchronous request immediately. Choose **Locations → ⋯ → Refresh Current Location** for a manual update. Android schedules an hourly job, with up to four locations per run and 96 city attempts per rolling day per installation. A manual retry has a one-minute cooldown. Alerts and rain monitoring have separate schedules. Map fields and climate history load on demand.
 
 For matching locations, daily high, low and conditions use official reports via the [WMO World Weather Information Service](https://worldweather.wmo.int). Tap the daily source below the map footer for dates and fields. Other fields use Open-Meteo, or MET Norway when unavailable. The latter receives coordinates rounded to three decimal places. In fallback mode, unavailable probabilities, UV, gusts and visibility may be absent. [Sources and usage limits](docs/credits.md)
 

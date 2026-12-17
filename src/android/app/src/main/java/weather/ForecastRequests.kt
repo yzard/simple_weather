@@ -26,12 +26,18 @@ internal class ForecastRequests {
 
 internal data class ForecastResult(val forecast: Forecast?, val offline: Boolean)
 
-internal fun networkFirst(fetch: () -> Forecast, fallback: () -> Forecast?): ForecastResult =
-    runCatching(fetch)
+internal fun forecastForTrigger(
+    trigger: ForecastTrigger,
+    cached: Forecast?,
+    fetch: () -> Forecast,
+): ForecastResult {
+    if (trigger == ForecastTrigger.Open && cached != null) return ForecastResult(cached, false)
+    return runCatching(fetch)
         .fold(
             onSuccess = { ForecastResult(it, false) },
-            onFailure = { ForecastResult(fallback(), true) },
+            onFailure = { ForecastResult(cached, true) },
         )
+}
 
 // Publish each result on the caller's dispatcher without waiting for slower locations.
 internal suspend fun loadLocations(

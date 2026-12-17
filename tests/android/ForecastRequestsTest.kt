@@ -18,6 +18,26 @@ class ForecastRequestsTest {
     }
 
     @Test
+    fun firstOpenLoadsImmediatelyAndSubsequentOpensOnlyReadCache() {
+        var requests = 0
+        val first = forecastForTrigger(ForecastTrigger.Open, null) {
+            requests++
+            forecast
+        }
+        assertSame(forecast, first.forecast)
+        assertFalse(first.offline)
+        val reopened = forecastForTrigger(ForecastTrigger.Open, first.forecast) {
+            requests++
+            throw IOException("unreachable")
+        }
+        assertEquals(first, reopened)
+        assertEquals(1, requests)
+        val offline = forecastForTrigger(ForecastTrigger.Open, null) { throw IOException("offline") }
+        assertNull(offline.forecast)
+        assertTrue(offline.offline)
+    }
+
+    @Test
     fun persistedAttemptsExpireIndividuallyAndIncludeFailures() {
         val now = 25 * HOUR_MS
         val restored = recentAttempts("${HOUR_MS},${HOUR_MS+1},${now-1}", now)
@@ -35,10 +55,9 @@ class ForecastRequestsTest {
     fun failedRequestFallsBackWithoutPoisoningLaterWork() {
         val requests = ForecastRequests()
         val failed =
-            networkFirst(
-                { requests.load(shanghai.key) { throw IOException("offline") } },
-                { forecast },
-            )
+            forecastForTrigger(ForecastTrigger.Manual, forecast) {
+                requests.load(shanghai.key) { throw IOException("offline") }
+            }
         assertTrue(failed.offline)
         assertSame(forecast, failed.forecast)
         assertSame(forecast, requests.load(shanghai.key) { forecast })

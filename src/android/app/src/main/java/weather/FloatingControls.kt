@@ -2,6 +2,10 @@ package weather.sky
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -187,5 +191,70 @@ internal fun LocationTile(
                 }
             }
         }
+    }
+}
+
+internal fun canDeletePlace(city: City, count: Int, follow: Boolean) =
+    count > 1 && (!city.local || !follow)
+
+internal fun keepDeleteOpen(fraction: Float, velocityDp: Float): Boolean =
+    when {
+        velocityDp < -450f -> true
+        velocityDp > 450f -> false
+        else -> fraction >= .5f
+    }
+
+@Composable
+internal fun SwipeLocation(
+    enabled: Boolean,
+    open: Boolean,
+    reveal: (Boolean) -> Unit,
+    delete: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    if (!enabled) {
+        content()
+        return
+    }
+    val density = LocalDensity.current
+    val distance = with(density) { 92.dp.toPx() }
+    var drag by remember { mutableStateOf<Float?>(null) }
+    val fraction by animateFloatAsState(
+        targetValue = drag ?: if (open) 1f else 0f,
+        animationSpec = if (drag != null) snap() else tween(180),
+        label = "Reveal delete",
+    )
+    val state = rememberDraggableState { delta ->
+        drag = ((drag ?: fraction) - delta / distance).coerceIn(0f, 1f)
+    }
+    Box(
+        Modifier.fillMaxWidth().clipToBounds().draggable(
+            state = state,
+            orientation = Orientation.Horizontal,
+            onDragStarted = {
+                drag = fraction
+                if (!open) reveal(false)
+            },
+            onDragStopped = { velocity ->
+                reveal(keepDeleteOpen(drag ?: fraction, velocity / density.density))
+                drag = null
+            },
+        )
+    ) {
+        if (fraction > 0f) {
+            Box(Modifier.matchParentSize().padding(bottom = 11.dp), contentAlignment = Alignment.CenterEnd) {
+                Box(
+                    Modifier.width(82.dp).fillMaxHeight()
+                        .graphicsLayer { translationX = distance * (1f - fraction) }
+                        .clip(RoundedCornerShape(17.dp))
+                        .background(Color(0xffff3b30))
+                        .clickable(enabled = open, onClick = delete),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(localText("删除", "Delete"), color = Color.White, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+        Box(Modifier.graphicsLayer { translationX = -distance * fraction }) { content() }
     }
 }

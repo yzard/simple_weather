@@ -393,8 +393,15 @@ fun Weather(hinge: FoldingFeature?) {
     }
     LaunchedEffect(list, cities, resumed, reload) {
         if (!list || !resumed) return@LaunchedEffect
+        val missing = mutableSetOf<String>()
         loadLocations(cities, context::cache) { key, forecast ->
-            if (forecast != null) forecasts[key] = forecast
+            if (forecast != null) forecasts[key] = forecast else missing.add(key)
+        }
+        for (batch in cities.filter { it.key in missing }.chunked(2)) {
+            loadLocations(batch, { context.readForecast(it, ForecastTrigger.Open).forecast }) {
+                key, forecast ->
+                if (forecast != null) forecasts[key] = forecast
+            }
         }
     }
     if (previewEffects)
@@ -454,8 +461,8 @@ fun Weather(hinge: FoldingFeature?) {
                     scope.launch { pager.scrollToPage(next.indexOf(place).coerceAtLeast(0)) }
                 },
                 { city ->
-                    context.removeWatch(city)
                     val next = cities - city
+                    if (next.none { it.key == city.key }) context.removeWatch(city)
                     cities = next
                     prefs.edit().putString("cities", next.joinToString("\n")).apply()
                     scope.launch { pager.scrollToPage(next.indexOf(place).coerceAtLeast(0)) }
@@ -593,6 +600,11 @@ fun Locations(
         }
     val focus = LocalFocusManager.current
     val scroll = rememberScrollState()
+    var revealed by remember(cities, editing, searching, showCloud) { mutableStateOf<City?>(null) }
+    LaunchedEffect(scroll.isScrollInProgress) {
+        if (scroll.isScrollInProgress) revealed = null
+    }
+    BackHandler(revealed != null) { revealed = null }
     val collapsed by remember { derivedStateOf { scroll.value > 70 } }
     fun cancelSearch() {
         focus.clearFocus()
@@ -808,23 +820,37 @@ fun Locations(
                             TextButton({ choose(city) }, Modifier.fillMaxWidth()) {
                                 Text(district(city), Modifier.weight(1f), color = Color.White)
                             }
-                        else
-                            LocationTile(city, data[city.key], f, { choose(city) }) {
-                                if (editing) {
-                                    if (!city.local && cities.firstOrNull { !it.local } != city)
-                                        TextButton({ reorder(listOf(city) + (cities - city)) }) {
-                                            Text(localText("置顶", "Pin"), color = Color.White)
-                                        }
-                                    if (cities.size > 1 && (!city.local || !follow))
-                                        IconButton({ delete(city) }) {
-                                            Icon(
-                                                Icons.Default.Delete,
-                                                (if (usesChinese) "删除${city.displayName}"
-                                                else "Remove ${city.displayName}"),
-                                            )
-                                        }
+                        else key(city) {
+                            val deletable = canDeletePlace(city, cities.size, follow)
+                            SwipeLocation(
+                                enabled = deletable && !editing,
+                                open = revealed == city,
+                                reveal = { revealed = if (it) city else null },
+                                delete = {
+                                    revealed = null
+                                    delete(city)
+                                },
+                            ) {
+                                LocationTile(city, data[city.key], f, {
+                                    if (revealed != null) revealed = null else choose(city)
+                                }) {
+                                    if (editing) {
+                                        if (!city.local && cities.firstOrNull { !it.local } != city)
+                                            TextButton({ reorder(listOf(city) + (cities - city)) }) {
+                                                Text(localText("置顶", "Pin"), color = Color.White)
+                                            }
+                                        if (deletable)
+                                            IconButton({ delete(city) }) {
+                                                Icon(
+                                                    Icons.Default.Delete,
+                                                    (if (usesChinese) "删除${city.displayName}"
+                                                    else "Remove ${city.displayName}"),
+                                                )
+                                            }
+                                    }
                                 }
                             }
+                        }
                     }
                 }
             }

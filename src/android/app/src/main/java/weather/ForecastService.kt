@@ -38,7 +38,7 @@ internal fun Context.openMeteoPaused() =
     getSharedPreferences("weather.usage", Context.MODE_PRIVATE).getLong("OpenMeteo.until", 0) >
         System.currentTimeMillis()
 
-private const val MISSING_JOB = 5913
+private val initialAlerts = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 @Synchronized
 internal fun Context.reserveForecast(
@@ -61,18 +61,12 @@ internal fun Context.reserveForecast(
 
 internal class ForecastLimited(val waitMillis: Long) : IOException("Provider rate limit")
 
-internal fun Context.scheduleMissingForecasts(place: City) {
-    if (System.currentTimeMillis() - store().getLong("forecast.last:" + place.key, 0) < HOUR_MS)
-        return
-    val jobs = getSystemService(JobScheduler::class.java)
-    if (jobs.getPendingJob(MISSING_JOB) != null) return
-    val job =
-        JobInfo.Builder(MISSING_JOB, ComponentName(this, ForecastService::class.java))
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-            .setMinimumLatency(1000)
-            .build()
-    if (jobs.schedule(job) != JobScheduler.RESULT_SUCCESS)
-        Log.w("WeatherRefresh", "Cannot queue new locations")
+// Keep the initial warning check independent of page recomposition after the forecast is saved.
+internal fun Context.refreshInitialBulletin(place: City) {
+    initialAlerts.launch {
+        runCatching { updatedBulletin(place) }
+            .onFailure { Log.w("WeatherRefresh", "Initial alerts unavailable: ${it.javaClass.simpleName}") }
+    }
 }
 
 internal fun Context.scheduleForecasts() {
@@ -105,9 +99,8 @@ class ForecastService : JobService() {
                         (pinned + others)
                             .distinctBy { it.key }
                             .filter {
-                                (params.jobId != MISSING_JOB || !store().contains(it.key)) &&
-                                    System.currentTimeMillis() -
-                                        store().getLong("forecast.last:" + it.key, 0) >= HOUR_MS
+                                System.currentTimeMillis() -
+                                    store().getLong("forecast.last:" + it.key, 0) >= HOUR_MS
                             }
                     // Preserve capacity for later hours, rotating through large city lists.
                     for (batch in order.take(4).chunked(2)) {
