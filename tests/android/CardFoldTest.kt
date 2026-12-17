@@ -5,6 +5,14 @@ import org.junit.Test
 
 class CardFoldTest {
     @Test
+    fun pinnedControlsEnterAndLeavePlacementAtTheClipEdges() {
+        val card = CardGeometry(100f, 200f)
+        for (offset in listOf(100f, 101f, 170f, 299f, 300f, 301f, 299f, 100f)) {
+            assertEquals(offset > 100f && offset < 300f, card.fold(offset, 34f).showsTitle())
+        }
+    }
+
+    @Test
     fun expandedCardsReuseTheirStateUntilClippingStarts() {
         val visible = cardFold(200f, 100f, 34f)
         assertSame(visible, cardFold(0f, 100f, 34f))

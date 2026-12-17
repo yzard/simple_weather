@@ -507,9 +507,17 @@ fun DividerLine() =
 
 @Composable
 fun Symbol(code: Int, day: Boolean, width: Dp) {
-    Canvas(Modifier.size(width)) {
-        drawContext.canvas.nativeCanvas.symbol(code, day, center.x, center.y, size.width)
-    }
+    // Rasterize at display density once. Leave room for rays outside the nominal box.
+    val pixels = with(LocalDensity.current) { width.roundToPx().coerceAtLeast(1) }
+    val padding = (pixels + 19) / 20
+    val icon =
+        remember(code, day, pixels) {
+            val side = pixels + padding * 2
+            ImageBitmap(side, side).also {
+                Canvas(it).nativeCanvas.symbol(code, day, side / 2f, side / 2f, pixels.toFloat())
+            }
+        }
+    Canvas(Modifier.size(width)) { drawImage(icon, IntOffset(-padding, -padding)) }
 }
 
 internal class HourStripLayout(widthPx: Int, targetPx: Float, hours: Int) {

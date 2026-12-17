@@ -164,3 +164,27 @@ Three additional Perfetto runs per build used the same gesture. Keep these resul
 Within the sampled RenderThread windows, recorded `flush layers` slices fell from 32 to zero. The longest `vkAllocateMemory` slice fell from 8.50 to 1.99 ms. One new rendering slice still took 21.7 ms including 10.8 ms in Vulkan finish. On-time frames marked Buffer Stuffing remained frequent (175 and 186 respectively). The lower traced miss rate coincided with fewer short budgets. Late presentation counts were unchanged.
 
 四次无追踪首滑中，1.9.0 最慢帧降至 31.39 毫秒，超过 25 毫秒的帧从 3 帧增至 5 帧，系统超时帧数仍为 83。另做的三轮追踪中，两版各有 4 帧延迟显示。新版减少了合成图层的开销，但仍有渲染等待和缓冲排队，尚不能确认整体卡顿率已稳定下降。
+
+### Fold 8 first-swipe rendering · 1.9.1
+
+An experimental full-card layer reduced the maximum frame duration to 19.37 ms but missed 134/257 deadlines (52.14%) in the four untraced runs. Perfetto showed Buffer Stuffing on 184/195 frames. We removed that approach. Instead, weather symbols are rasterized at display density and reused until their code, daylight state or size changes. Pinned titles move with a layer transform. Only entering or leaving the pinned state changes title placement. The 4K background, display settings, gesture physics and frame rate policy are unchanged.
+
+We repeated the Beijing test on the same display with power saving on. Each process started three seconds before a 700 ms swipe from (820,1540) to (820,395). Four runs per build used gfxinfo alone. Three separate runs per build also recorded Perfetto. Live forecasts, device load and frame budgets can vary.
+
+The report now measures IssueDrawCommandsStart to SwapBuffers. This includes CPU work and waits. For narrower timing, match each app frame token to the RenderThread slice named `DrawFrames <token>` in the same process and measure the nested `Vulkan finish frame` slice. Count Buffer Stuffing and Late Present independently in FrameTimeline. A pending FrameCompleted field containing the eight-byte placeholder 0x2020202020202020 was excluded from one baseline dump, matching Android's completed frame count.
+
+| Four untraced first swipes | Android misses | Issue to swap P95 | Frame P95 | Frame P99 | Max | Over 25 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.9.0 | 83/254 (32.68%) | 14.79 ms | 23.31 ms | 27.86 ms | 29.32 ms | 8 |
+| 1.9.1 | 76/258 (29.46%) | 9.04 ms | 17.93 ms | 21.15 ms | 26.10 ms | 1 |
+
+The four 1.9.1 runs missed 18/67, 4/64, 39/63 and 15/64 frames. Under 10 ms the miss counts were 77/101 before and 75/121 after. The per-run spread is too large to predict an individual swipe.
+
+| Three traced first swipes | Android misses | DrawFrames P95 | Vulkan finish P95 | Buffer Stuffing | Late Present |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1.9.0 | 74/191 | 10.58 ms | 5.40 ms | 161/191 | 3/191 |
+| 1.9.1 | 41/197 | 14.52 ms | 6.30 ms | 191/197 | 2/197 |
+
+Only 43 traced frames had a short budget on 1.9.1 versus 95 previously. Queueing increased and the tail of Vulkan submission got worse, despite shorter untraced frame times. We have no evidence of a consistent queue reduction. The Fold returned HTTP 429 from Open-Meteo during testing. These results cover cached forecasts and do not verify a successful live refresh. A separate manual check switched the pinned hourly controls to wind and back, then reversed the scroll to restore the full header.
+
+本轮在省电模式下分别测试 1.9.0 和 1.9.1。无追踪首滑的系统超时率从 32.68% 降至 29.46%，超过 25 毫秒的帧从 8 帧降至 1 帧。追踪时缓冲排队和 Vulkan 提交耗时仍有回退。数据源当时已达到每日限额，测试覆盖缓存页面，未验证刷新成功时的表现。

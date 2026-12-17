@@ -22,6 +22,20 @@ Flags,IntendedVsync,FrameDeadline,GpuCompleted,FrameCompleted,
         self.assertIn("1/2 (50.00%) missed, 1/1", summary(frames))
         self.assertIn("max 26.00 ms, 1 over 25 ms", summary(frames))
 
+    def test_pending_fold_frame_does_not_inflate_maximum(self) -> None:
+        history = """Flags,IntendedVsync,FrameDeadline,GpuCompleted,FrameCompleted,IssueDrawCommandsStart,SwapBuffers,
+0,100,8000100,7000100,7000100,1000100,4000100,
+0,200,8000200,2314885530818453514,2314885530818453536,1000200,5000200,
+---PROFILEDATA---
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'swipe'
+            path.write_text(history)
+            result = summary(read_frames(path))
+        self.assertIn("0/1 (0.00%)", result)
+        self.assertIn("max 7.00 ms", result)
+        self.assertIn("issue-to-swap P95 3.00 ms (1 frames)", result)
+
     def test_no_history_is_not_zero_jank(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'empty'

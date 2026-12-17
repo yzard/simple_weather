@@ -53,6 +53,8 @@ internal fun CardStack(
 // line away, so reversing a drag always restores the same pixels at the same offset.
 internal data class CardFold(val cut: Float, val opacity: Float, val progress: Float)
 
+internal fun CardFold.showsTitle() = progress > 0f && opacity > 0f
+
 private val expanded = CardFold(0f, 1f, 0f)
 
 internal fun cardFold(top: Float, height: Float, title: Float): CardFold {
@@ -185,14 +187,21 @@ internal fun FoldingSurface(
                 content = content,
             )
             if (heading != null) {
+                // Keep hidden controls out of placement. While pinned, move the layer
+                // without placing the title and its controls again on every scroll tick.
+                val visible =
+                    remember(fold) {
+                        derivedStateOf(structuralEqualityPolicy()) { fold.value.showsTitle() }
+                    }
                 Row(
                     Modifier.layout { measurable, constraints ->
                             val title = measurable.measure(constraints)
                             layout(title.width, title.height) {
-                                val state = fold.value
-                                if (state.progress > 0f && state.opacity > 0f) {
-                                    title.placeRelativeWithLayer(0, state.cut.roundToInt()) {
+                                if (visible.value) {
+                                    title.placeRelativeWithLayer(0, 0) {
+                                        val state = fold.value
                                         compositingStrategy = CompositingStrategy.ModulateAlpha
+                                        translationY = state.cut.roundToInt().toFloat()
                                         alpha = state.progress
                                     }
                                 }
