@@ -13,14 +13,16 @@ android {
         applicationId = "weather.sky"
         minSdk = 26
         targetSdk = 35
-        versionCode = 30
-        versionName = "1.10.1"
+        versionCode = 31
+        versionName = "1.10.2"
     }
     buildFeatures {
         compose = true
         buildConfig = true
     }
     buildTypes.getByName("release") {
+        isMinifyEnabled = true
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "release.pro")
         signingConfig = signingConfigs.getByName("debug")
     }
     testOptions.unitTests.all { it.systemProperty("user.language", "zh") }

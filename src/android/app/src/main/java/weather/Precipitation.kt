@@ -16,6 +16,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.LifecycleResumeEffect
 
+// Flatten the two full-screen tint passes once per scene. Sample the midpoint
+// too, since the gradient interpolates colors with different alpha values.
+internal fun skyTint(shade: Color, atmosphere: Color): List<Color> =
+    listOf(0f, .06f, .12f).map { extra ->
+        shade.copy(alpha = shade.alpha + extra).compositeOver(atmosphere)
+    }
+
 @Composable
 internal fun SkyBackdrop(
     scene: SkyScene,
@@ -193,7 +200,6 @@ internal fun SkyBackdrop(
                 SkyScene.TropicalStorm -> Color(0x47405068)
                 else -> Color.Transparent
             }
-        if (atmosphere != Color.Transparent) Box(Modifier.fillMaxSize().background(atmosphere))
         val shade =
             if (
                 !day &&
@@ -210,7 +216,7 @@ internal fun SkyBackdrop(
         Box(
             Modifier.fillMaxSize()
                 .background(
-                    Brush.verticalGradient(listOf(shade, shade.copy(alpha = shade.alpha + .12f)))
+                    remember(shade, atmosphere) { Brush.verticalGradient(skyTint(shade, atmosphere)) }
                 )
         )
     }

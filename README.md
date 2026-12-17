@@ -10,6 +10,8 @@ Install on Android 8.0 or later. **No Docker or server required.** The interface
 
 Moving from a debug build? Export your cities before uninstalling it. The first official release uses a different signing key. Uninstalling clears local data, so set up widgets and alerts again. Subsequent official releases install over the previous version.
 
+For faster first scrolling with ADB, download the optional `weather-profiles.zip` and `weather.apk` from the **same release**. Extract the ZIP beside the APK. On Android 12 or later run `adb install-multiple -r weather.apk api31/weather.dm`. On Android 9–11 use `api28/weather.dm` instead. Android can then precompile scrolling code during installation. Tapping the APK alone still works.
+
 | Phone · 384 dp | Unfolded layout · 768 dp |
 | :---: | :---: |
 | <img src="docs/images/en-phone.png" width="260" alt="Shanghai forecast, hourly conditions and daily temperature ranges"> | <img src="docs/images/en-fold.png" width="520" alt="Shanghai in two panes with current conditions and an independent forecast column"> |

@@ -38,6 +38,10 @@ fun Dashboard(
     select: (Day) -> Unit,
     choose: (City) -> Unit,
 ) {
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        prepareScroll()
+    }
     val primary = rememberScrollState()
     val secondary = rememberScrollState()
     val scrolling =

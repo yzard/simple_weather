@@ -1,8 +1,11 @@
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
-from scroll_report import read_frames, summary
+from scroll_report import main, read_frames, summary
 
 
 class ScrollReportTest(unittest.TestCase):
@@ -42,3 +45,19 @@ Flags,IntendedVsync,FrameDeadline,GpuCompleted,FrameCompleted,
             path.write_text("No process found")
             with self.assertRaisesRegex(ValueError, "missing framestats"):
                 read_frames(path)
+
+    def test_first_five_are_selected_per_swipe(self) -> None:
+        header = "Flags,IntendedVsync,FrameDeadline,GpuCompleted,FrameCompleted,AnimationStart,PerformTraversalsStart,"
+        fast = "0,100,8000100,7000100,7000100,200,1000200,"
+        slow = "0,100,25000100,21000100,21000100,200,18000200,"
+        output = StringIO()
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [Path(folder) / name for name in ('first', 'second')]
+            paths[0].write_text("\n".join([header] + [fast] * 5 + [slow]))
+            paths[1].write_text("\n".join([header, slow] + [fast] * 5))
+            with patch("sys.argv", ["scroll_report", *map(str, paths)]), redirect_stdout(output):
+                main()
+        combined, initial = output.getvalue().splitlines()[-2:]
+        self.assertIn("2 over 1/60 s", combined)
+        self.assertIn("First five per swipe 0/10", initial)
+        self.assertIn("1 over 1/60 s, animation P95 18.00 ms", initial)

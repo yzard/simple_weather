@@ -10,6 +10,8 @@ Android 8.0 及以上可直接安装，**无需 Docker 或自建服务器**。�
 
 从旧调试版迁移时，请先导出城市，再卸载旧版并安装正式版。卸载会清除本地数据，需重新设置小组件和通知。使用同一正式签名的后续版本可覆盖安装。
 
+如需通过 ADB 改善首次滑动，可从**同一版本**下载 `weather-profiles.zip` 和 `weather.apk`，将 ZIP 解压到 APK 所在目录。Android 12 及以上执行 `adb install-multiple -r weather.apk api31/weather.dm`，Android 9–11 将路径换成 `api28/weather.dm`。这样系统可以在安装时预编译滚动代码。普通安装只需点击 APK。
+
 | 直板机布局 · 384 dp | 折叠机展开布局 · 768 dp |
 | :---: | :---: |
 | <img src="docs/images/phone.png" width="260" alt="上海天气单栏首页，包含逐小时天气和每日温度范围"> | <img src="docs/images/fold.png" width="520" alt="上海天气双栏首页，左右两栏可独立滚动"> |

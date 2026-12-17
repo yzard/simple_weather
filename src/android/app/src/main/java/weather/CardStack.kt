@@ -12,13 +12,29 @@ import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.*
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 
 // Network and decoding work continue during a drag. Only publishing optional
 // panels waits for the current gesture (including its fling) to finish.
 internal suspend fun awaitForecastIdle(scrolling: () -> Boolean) {
     if (scrolling()) snapshotFlow(scrolling).first { !it }
+}
+
+// A standalone APK can run interpreted until ART compiles it. Initialize the
+// scroll mutex and delta path once off the UI thread after the first layout.
+// Never mutate a displayed ScrollState or dispatch synthetic input to the view.
+private val scrollPrepared = AtomicBoolean()
+
+internal suspend fun prepareScroll() {
+    withContext(Dispatchers.Default) {
+        if (scrollPrepared.compareAndSet(false, true)) {
+            ScrollState(0).scroll { scrollBy(1f) }
+        }
+    }
 }
 
 private class Viewport(val scroll: ScrollState) {

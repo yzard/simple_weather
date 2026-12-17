@@ -215,3 +215,30 @@ To reproduce the Android checks, use an already saved city. Compare the WeatherR
 On 17 December 2026 the Docker release build completed with 97 passing JVM tests. Android lint reported 0 errors, 77 warnings and 1 hint. The local signing script rejected a different certificate without replacing the previous signed file. The standalone build had an empty relay URL. Its APK verified with v2 and v3 signatures and the installed Android 15 emulator package matched its SHA-256 checksum. This verifies local signing, not GitHub publication.
 
 With location denied and Shanghai selected, the emulator displayed the English home page, location menu and widget previews. Changing the per-app locale to Chinese retained the city and temperature unit. Both languages were captured at 1120 × 2720 for all three widget sizes and simulated precipitation. Switching back to English, the home page displayed one column at 384 dp and two at 768 dp. Base map labels loaded in English. The temperature overlay was unavailable during provider throttling. These are in-app gallery screenshots, not screenshots of a physical launcher.
+
+### First swipe on Fold · 1.10.2 首次滑动
+
+The earlier 34.03% reading was 114 missed deadlines out of 335 frames **across three up/down pairs** on 1.10.1. It did not isolate first contact. Repeat the 700 ms first-swipe procedure above with two batches of six separate process launches per configuration. Start on the same cached My Location page in portrait at 1248 × 1972 with power saving enabled. Install each signed standalone APK without a dex metadata sidecar. Keep the screen and saved data unchanged. Run the report once per version with one fresh dump per launch.
+
+```sh
+python3 tests/android/scroll_report.py build/swipe-{1..12}.txt
+python3 -B -m unittest discover -s tests/android -p 'test_scroll_report.py'
+```
+
+The report selects the first five complete, unflagged frames separately from each dump. The animation interval runs from AnimationStart to PerformTraversalsStart. The 1/60 s threshold is constant across trials even when Android changes the per-frame deadline. In three separate traces on 1.10.1 the main thread was running for 18.6, 16.7 and 27.5 ms during the longest initial animation intervals. This locates CPU work before rendering but does not isolate a single function.
+
+| 12 first swipes per configuration | 1.10.1 APK | 1.10.2 APK | 1.10.2 APK + API 31 profile |
+| --- | ---: | ---: | ---: |
+| First five frames, animation P95 (ms) | 28.09 | 22.55 | 7.61 |
+| First five frames, duration P95 (ms) | 37.81 | 33.54 | 15.41 |
+| All frames, P95 / P99 / max (ms) | 18.17 / 31.46 / 40.59 | 17.90 / 30.54 / 35.86 | 14.63 / 17.35 / 20.52 |
+| Over 1/60 s | 59/762 | 49/764 | 10/771 |
+| Over 25 ms | 14 | 20 | 0 |
+| Misses with budget under 10 ms | 251/274 | 293/356 | 489/585 |
+| Total Android misses | 251/762 (32.94%) | 301/764 (39.40%) | 489/771 (63.42%) |
+| Late Present, three separate traces | 4/191 | 3/189 | 6/193 |
+| Buffer Stuffing, same traces | 182/191 | 180/189 | 167/193 |
+
+The repeated three-pair test after restarting the app had 597/1011 misses on the original APK and 640/1013 on the new standalone APK. A preliminary build without background preparation had 16 frames over 25 ms in 768 first-swipe frames, with a maximum of 34.25 ms. The runs do not establish a consistent standalone improvement. Live content, CPU load and deadline mix can change between launches.
+
+普通安装时，前五帧动画耗时下降，但超过 25 毫秒的帧数增加。额外安装同版本编译配置后，系统显示 speed-profile，12 次首滑都没有超过 25 毫秒的帧。约 8.3 毫秒的短时限帧占比从 36% 上升到 76%，系统超时率随之上升。跟踪样本仍显示队列积压，无法据此认定显示延迟或系统卡顿率已改善。

@@ -23,6 +23,8 @@ jobs:
           set -euo pipefail
           test ! -e build/relay-url
           ./build_android.sh
+          bash tests/android/check_install.sh
+          python3 -B -m unittest discover -s tests/android -p 'test_scroll_report.py'
       - name: Sign and verify release
         env:
           STORE: ${{ secrets.WEATHER_KEYSTORE_BASE64 }}
@@ -36,19 +38,21 @@ jobs:
           printf '%s' "${PASSWORD:?Missing WEATHER_KEYSTORE_PASSWORD}" > "$keys/password"
           unset STORE PASSWORD
           ./src/operations/sign_apk.sh "$keys"
-      - name: Publish installable APK and checksum
+      - name: Publish signed APK, optional ART profiles and checksums
         env:
           GH_TOKEN: ${{ github.token }}
         working-directory: build/release
         run: |
           set -euo pipefail
           shasum -a 256 -c weather.apk.sha256
+          (cd ../mobile && zip -q ../release/weather-profiles.zip api28/weather.dm api31/weather.dm)
+          shasum -a 256 weather-profiles.zip >weather-profiles.zip.sha256
           latest=false
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]; then
             latest=true
           fi
           tag="android-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
-          gh release create "$tag" weather.apk weather.apk.sha256 \
+          gh release create "$tag" weather.apk weather.apk.sha256 weather-profiles.zip weather-profiles.zip.sha256 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest="$latest" \
             --title "Simple Weather · $tag" \
             --notes "Install weather.apk on Android 8 or later. No relay required. / Android 8 及以上可直接安装 weather.apk，无需中继。"

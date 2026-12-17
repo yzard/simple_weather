@@ -8,6 +8,14 @@ import org.junit.Test
 
 class ForecastIdleTest {
     @Test
+    fun concurrentDashboardPreparationLeavesDisplayedScrollUntouched() = runBlocking {
+        val displayed = androidx.compose.foundation.ScrollState(48)
+        List(3) { launch { prepareScroll() } }.joinAll()
+        assertFalse(displayed.isScrollInProgress)
+        assertEquals(48, displayed.value)
+    }
+
+    @Test
     fun publishesImmediatelyWhenIdle() = runBlocking {
         val task = async(start = CoroutineStart.UNDISPATCHED) { awaitForecastIdle { false } }
         assertTrue(task.isCompleted)

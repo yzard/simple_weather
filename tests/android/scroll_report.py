@@ -13,6 +13,7 @@ class Frame:
     duration_ns: int
     missed: bool
     issue_to_swap_ns: int | None
+    animation_ns: int | None
 
 
 def read_frames(path: Path) -> list[Frame]:
@@ -44,7 +45,13 @@ def read_frames(path: Path) -> list[Frame]:
             swap = int(row['SwapBuffers'])
             if intended <= issue <= swap:
                 issue_to_swap = swap - issue
-        frames.append(Frame(deadline - intended, completed - intended, gpu >= deadline, issue_to_swap))
+        animation = None
+        if 'AnimationStart' in row and 'PerformTraversalsStart' in row:
+            start_ns = int(row['AnimationStart'])
+            traversal = int(row['PerformTraversalsStart'])
+            if intended <= start_ns <= traversal <= completed:
+                animation = traversal - start_ns
+        frames.append(Frame(deadline - intended, completed - intended, gpu >= deadline, issue_to_swap, animation))
     if not frames:
         raise ValueError(f"{path}: no complete frames")
     return frames
@@ -55,15 +62,19 @@ def summary(frames: list[Frame]) -> str:
     short = [frame for frame in frames if frame.budget_ns < 10_000_000]
     missed = sum(frame.missed for frame in frames)
     intervals = sorted(frame.issue_to_swap_ns / 1_000_000 for frame in frames if frame.issue_to_swap_ns is not None)
+    animations = sorted(frame.animation_ns / 1_000_000 for frame in frames if frame.animation_ns is not None)
     render = ""
     if intervals:
         render = f", issue-to-swap P95 {intervals[math.ceil(len(intervals)*0.95)-1]:.2f} ms ({len(intervals)} frames)"
+    if animations:
+        render += f", animation P95 {animations[math.ceil(len(animations)*0.95)-1]:.2f} ms ({len(animations)} frames)"
     return (
         f"{missed}/{len(frames)} ({100 * missed / len(frames):.2f}%) missed, "
         f"{sum(frame.missed for frame in short)}/{len(short)} with budgets under 10 ms, "
         f"P95 {times[math.ceil(len(times)*0.95)-1]:.2f} ms, "
         f"P99 {times[math.ceil(len(times)*0.99)-1]:.2f} ms, "
-        f"max {times[-1]:.2f} ms, {sum(t>25 for t in times)} over 25 ms{render}"
+        f"max {times[-1]:.2f} ms, {sum(t>25 for t in times)} over 25 ms, "
+        f"{sum(frame.duration_ns * 60 > 1_000_000_000 for frame in frames)} over 1/60 s{render}"
     )
 
 
@@ -71,11 +82,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dumps", type=Path, nargs="+")
     combined = []
+    initial = []
     for path in parser.parse_args().dumps:
         frames = read_frames(path)
         print(path.name, summary(frames))
         combined.extend(frames)
+        initial.extend(frames[:5])
     print("Combined", summary(combined))
+    print("First five per swipe", summary(initial))
 
 
 if __name__ == "__main__":

@@ -1,9 +1,27 @@
 package weather.sky
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import org.junit.Assert.*
 import org.junit.Test
 
 class WeatherVideoTest {
+    @Test
+    fun combinedSkyTintPreservesNightAndDayCompositing() {
+        val shade = Color(0x590e1125)
+        for (tint in listOf(Color.Transparent, Color(0xce0b0f1d), Color(0x33ffa43e))) {
+            val sky = Color(0xff639dcc)
+            skyTint(shade, tint).forEachIndexed { index, color ->
+                val actual = color.compositeOver(sky)
+                val expected = shade.copy(alpha = shade.alpha + .06f * index)
+                    .compositeOver(tint.compositeOver(sky))
+                assertEquals(expected.red, actual.red, .008f)
+                assertEquals(expected.green, actual.green, .008f)
+                assertEquals(expected.blue, actual.blue, .008f)
+            }
+        }
+    }
+
     @Test
     fun weatherSelectsDistinctLocalClips() {
         assertEquals(37, SkyScene.entries.size)
