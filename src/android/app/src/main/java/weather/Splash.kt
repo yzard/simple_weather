@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.viewinterop.AndroidView
@@ -22,7 +23,12 @@ internal fun RainSurface(scene: SkyScene, content: @Composable ColumnScope.() ->
 }
 
 @Composable
-internal fun CardSplash(resource: Int, modifier: Modifier, fold: State<CardFold>) {
+internal fun CardSplash(
+    resource: Int,
+    modifier: Modifier,
+    fold: State<CardFold>,
+    effect: MutableState<RenderEffect?>,
+) {
     if (Build.VERSION.SDK_INT < 28) return
     val context = LocalContext.current
     var running by remember { mutableStateOf(false) }
@@ -52,7 +58,7 @@ internal fun CardSplash(resource: Int, modifier: Modifier, fold: State<CardFold>
             }
         animation?.let { drawable ->
             Box(modifier.graphicsLayer { alpha = 1f - fold.value.progress }) {
-                GlassDrops(resource == R.raw.splash_heavy, Modifier.matchParentSize())
+                GlassDrops(resource == R.raw.splash_heavy, Modifier.matchParentSize(), effect)
                 Box(Modifier.fillMaxWidth().height(0.dp)) {
                     AndroidView(
                         factory = {

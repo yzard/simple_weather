@@ -143,6 +143,7 @@ internal fun FoldingSurface(
                 else geometry?.fold(viewport.scroll.value.toFloat(), row) ?: expanded
             }
         }
+    val water = if (splash == null) null else remember(splash) { mutableStateOf<RenderEffect?>(null) }
     Box(Modifier.padding(bottom = 9.dp)) {
         Box(
             Modifier.fillMaxWidth()
@@ -165,6 +166,7 @@ internal fun FoldingSurface(
                     // Avoid allocating an offscreen texture the size of the entire
                     // forecast when only the final title row is fading out.
                     compositingStrategy = CompositingStrategy.ModulateAlpha
+                    renderEffect = if (state.progress < 1f) water?.value else null
                     alpha = state.opacity
                     clip = true
                     shape =
@@ -243,7 +245,7 @@ internal fun FoldingSurface(
                 }
             }
         }
-        if (splash != null)
-            CardSplash(splash, Modifier.matchParentSize(), fold)
+        if (splash != null && water != null)
+            CardSplash(splash, Modifier.matchParentSize(), fold, water)
     }
 }
