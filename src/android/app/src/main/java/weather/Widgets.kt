@@ -26,8 +26,13 @@ fun Context.widgetTitle(place: City): String =
         store().getString("district.name", null),
     )
 
+fun Context.redrawWidgets() = redrawWidgets(false)
+
+internal fun widgetNeedsForecast(wake: Boolean, ageMinutes: Long?, elapsed: Long): Boolean =
+    elapsed >= HOUR_MS && (ageMinutes == null || (wake && ageMinutes >= 60))
+
 @Synchronized
-fun Context.redrawWidgets() {
+internal fun Context.redrawWidgets(wake: Boolean) {
     // Update installed widgets before generating picker previews.
     val manager = AppWidgetManager.getInstance(this)
 
@@ -37,9 +42,12 @@ fun Context.redrawWidgets() {
     val forecasts = snapshots.values.distinctBy { it.key }.associate { it.key to cache(it) }
     for ((id, place) in snapshots) displayWidget(manager, id, place, forecasts[place.key])
     if (snapshots.values.any {
-            forecasts[it.key] == null &&
-                System.currentTimeMillis() - store().getLong("forecast.last:" + it.key, 0) >= HOUR_MS
-        }) requestEmptyWidgets()
+            widgetNeedsForecast(
+                wake,
+                forecasts[it.key]?.age(),
+                System.currentTimeMillis() - store().getLong("forecast.last:" + it.key, 0),
+            )
+        }) requestWidgetForecasts()
     val next = forecasts.values.mapNotNull { it?.nextSolarChange(now) }.minOrNull()
     WidgetClock.schedule(this, ids.isNotEmpty(), next)
     registerPreviews()

@@ -26,7 +26,7 @@ Captured in the Android 15 emulator with Shanghai selected. The wide screenshot 
 | :---: | :---: |
 | <img src="docs/images/en-widgets.png" width="320" alt="Shanghai widgets showing current conditions, hourly weather and the five-day forecast"> | <img src="docs/images/en-rain.png" width="320" alt="Simulated precipitation timing and minute bars in all three widget sizes"> |
 
-Captured in **Locations → ⋯ → Previews & Tests** with Shanghai selected. The precipitation preview uses simulated data.
+Captured in **Locations → ⋯ → About → Previews & Tests** with Shanghai selected. The precipitation preview uses simulated data.
 
 ## Explore the forecast
 
@@ -34,11 +34,11 @@ Captured in **Locations → ⋯ → Previews & Tests** with Shanghai selected. T
 - **Scroll for details.** Cards collapse to a single line as they reach the top. Tap a day for hourly trends, sunset for daylight hours or the Moon for a phase calendar. Wide windows can show two independently scrollable panes.
 - **Open the map** at bottom left. Switch between radar, forecast precipitation, wind, temperature, AQI and PM2.5. Pinch to zoom. A blank radar area can mean missing coverage.
 - **Add a widget** from your launcher's widget picker under Weather. Choose current conditions (2 × 2), six hours (4 columns × 2 rows), or a five-day outlook (4 × 4). Rain and snow can replace the hourly view with a precipitation chart.
-- **Customize the app** in Locations → ⋯. Choose Units for units, Notifications for alerts, or Previews & Tests for weather effects, widgets and test notifications.
+- **Customize the app** in Locations → ⋯. Choose Units to change temperature and other measurements, or Notifications to manage alerts. In About, tap the version number four times to reveal Previews & Tests. It stays unlocked on this installation.
 
 ## Refresh and sources
 
-Saved weather appears first. Missing or expired forecasts load on demand. Minute precipitation and visible map and climate cards load automatically. Selected locations, installed widgets and subscriptions can update in the background. Routine jobs handle up to four places an hour, with a rolling limit of 96 city attempts per installation per day. Manual retries have a one-minute cooldown. See the [request and rate limit audit](docs/api-requests.md) in Chinese.
+Saved weather appears first. Missing or expired forecasts load on demand. Minute precipitation and visible map and climate cards load automatically. Selected locations, installed widgets and subscriptions can update in the background. Routine jobs handle up to four places an hour, with a rolling limit of 96 city attempts per installation per day. Opening the app or waking the screen with widgets installed checks whether a forecast is due. Each city has a one-hour cooldown, including after a failed attempt. See the [request and rate limit audit](docs/api-requests.md) in Chinese.
 
 For matching locations, daily high, low and conditions use official reports via the [WMO World Weather Information Service](https://worldweather.wmo.int). Tap the daily source below the map footer for dates and fields. Other fields use Open-Meteo, or MET Norway when unavailable. The latter receives coordinates rounded to three decimal places. In fallback mode, unavailable probabilities, UV, gusts and visibility may be absent. [Sources and usage limits](docs/credits.md)
 

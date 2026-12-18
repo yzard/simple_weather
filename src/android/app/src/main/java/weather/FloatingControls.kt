@@ -15,8 +15,6 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
@@ -96,21 +94,6 @@ internal fun LocationTile(
     choose: () -> Unit,
     tools: @Composable RowScope.() -> Unit,
 ) {
-    val daylight = forecast?.daylight != false
-    val preview =
-        when (forecast?.code) {
-            0,
-            1 -> if (daylight) R.drawable.city_blue else R.drawable.city_stars
-            2 -> if (daylight) R.drawable.city_cumulus else R.drawable.city_nightcloud
-            3,
-            45,
-            48 -> R.drawable.city_overcast
-            in 71..77,
-            85,
-            86 -> R.drawable.city_snow
-            in 95..99 -> R.drawable.city_thunder
-            else -> R.drawable.city_rain
-        }
     val now by
         produceState(Instant.now(), city) {
             while (true) {
@@ -125,20 +108,8 @@ internal fun LocationTile(
             .background(Color(0xff354962))
             .clickable(onClick = choose)
     ) {
-        if (forecast != null) {
-            Image(
-                painterResource(preview),
-                null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize(),
-            )
-            Box(
-                Modifier.matchParentSize()
-                    .background(
-                        if (!daylight && forecast.code > 2) Color(0xcc0e1421) else Color(0x35051526)
-                    )
-            )
-        }
+        if (forecast != null)
+            CitySky(city, forecast, Modifier.matchParentSize())
         Column(
             Modifier.fillMaxWidth()
                 .heightIn(min = 97.dp)

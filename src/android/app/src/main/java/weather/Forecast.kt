@@ -61,7 +61,9 @@ fun condition(code: Int) =
         in 71..77,
         85,
         86 -> localText("降雪", "Snow")
-        in 95..99 -> localText("雷暴", "Thunderstorms")
+        96, 99 -> localText("雷暴伴冰雹", "Thunderstorms with Hail")
+        97 -> localText("强雷暴", "Strong Storms")
+        95 -> localText("雷暴", "Thunderstorms")
         else -> localText("未知", "Unknown")
     }
 

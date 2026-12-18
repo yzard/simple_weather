@@ -42,6 +42,7 @@ data class Signal(
     val expires: Instant?,
     val link: String,
     val geometry: JSONObject,
+    val observedUntil: Instant?,
 )
 
 fun warningQuery(place: City): String {
@@ -109,6 +110,7 @@ fun parseCap(xml: String, link: String, geometry: JSONObject, now: Instant): Sig
         expires,
         link,
         geometry,
+        observationEnd(now, expires, root.field("sent")) { info.field(it) },
     )
 }
 

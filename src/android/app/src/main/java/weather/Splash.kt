@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +47,9 @@ internal fun CardSplash(scene: SkyScene) {
                     }
             }
         animation?.let { drawable ->
-            Box(Modifier.fillMaxWidth().height(0.dp)) {
+            // The impact line is 182 px down the 428 px animation. Keep that line
+            // on the card rim while the trails run over the glass without taking layout space.
+            Box(Modifier.fillMaxWidth().height(0.dp).zIndex(1f)) {
                 AndroidView(
                     factory = {
                         ImageView(it).apply {
@@ -58,8 +61,8 @@ internal fun CardSplash(scene: SkyScene) {
                     modifier =
                         Modifier.fillMaxWidth()
                             .padding(horizontal = 18.dp)
-                            .offset(y = (-14).dp)
-                            .requiredHeight(36.dp),
+                            .offset(y = 6.dp)
+                            .requiredHeight(76.dp),
                     onReset = null,
                     onRelease = {
                         drawable.stop()

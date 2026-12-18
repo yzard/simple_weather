@@ -16,6 +16,7 @@
 ## Sky and Moon · 天空与月面
 
 - [Overcast clouds](https://www.pexels.com/video/time-lapse-of-moving-clouds-in-sky-12145215/), [cumulus](https://www.pexels.com/video/blue-sky-and-clouds-time-lapse-10452770/) and [blue sky](https://www.pexels.com/video/time-lapse-video-of-sky-clouds-5354480/) via [Pexels](https://www.pexels.com/license/). Cropped, graded and interpolated into portrait loops with weather effects.
+- [Lightning in the Clouds](https://www.pexels.com/video/lightning-in-the-clouds-5116864/) by Viktoria B. via [Pexels](https://www.pexels.com/license/). The strong storm loop combines cropped cloud illumination from the 4K 30 fps footage with the existing rain and branching lightning. The composite is 60 fps. No sound or Apple footage is included.
 - [The Milky Way panorama](https://www.eso.org/public/images/eso0932a/) by **ESO/S. Brunier**, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Rotated, cropped, color graded and composited with highlights and clouds.
 - [NASA / Clementine, PIA00302](https://science.nasa.gov/photojournal/nearside-of-earths-moon-as-seen-by-the-clementine-spacecraft/) supplies the lunar texture. The app shades it using the estimated phase.
 

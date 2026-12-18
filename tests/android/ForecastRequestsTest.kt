@@ -44,18 +44,35 @@ class ForecastRequestsTest {
         assertEquals(listOf(HOUR_MS + 1, now - 1), restored)
         assertFalse(allowedForecast(ForecastTrigger.Scheduled, true, now, now - HOUR_MS + 1, 2))
         assertTrue(allowedForecast(ForecastTrigger.Scheduled, true, now, now - HOUR_MS, 95))
-        assertFalse(allowedForecast(ForecastTrigger.Manual, true, now, now - 59_999, 2))
-        assertTrue(allowedForecast(ForecastTrigger.Manual, true, now, now - 60_000, 2))
+        assertFalse(allowedForecast(ForecastTrigger.Scheduled, true, now, now - 60_000, 2))
         for (trigger in ForecastTrigger.entries) assertFalse(
             allowedForecast(trigger, false, now, null, 96)
         )
     }
 
     @Test
+    fun wakeRechecksExpiredWidgetsWithoutBypassingFailedAttempts() {
+        assertTrue(widgetNeedsForecast(true, 60, HOUR_MS))
+        assertFalse(widgetNeedsForecast(false, 60, HOUR_MS))
+        assertFalse(widgetNeedsForecast(true, 59, HOUR_MS))
+        assertFalse(widgetNeedsForecast(true, 90, HOUR_MS - 1))
+        assertFalse(widgetNeedsForecast(true, null, 1))
+        assertTrue(widgetNeedsForecast(false, null, HOUR_MS))
+    }
+
+    @Test
+    fun everyProviderHasABurstLimit() {
+        for (provider in Provider.entries) {
+            val window = provider.windows.first()
+            assertTrue(delayForUsage(listOf(Usage(0, window.maximum)), provider.windows, 1, 1) > 0)
+        }
+    }
+
+    @Test
     fun failedRequestFallsBackWithoutPoisoningLaterWork() {
         val requests = ForecastRequests()
         val failed =
-            forecastForTrigger(ForecastTrigger.Manual, forecast) {
+            forecastForTrigger(ForecastTrigger.Scheduled, forecast) {
                 requests.load(shanghai.key) { throw IOException("offline") }
             }
         assertTrue(failed.offline)

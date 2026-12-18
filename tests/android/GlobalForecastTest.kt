@@ -68,7 +68,19 @@ class GlobalForecastTest {
         assertTrue(mergeBulletins(listOf(parsed, null)).incomplete)
         assertEquals(1, mergeBulletins(listOf(parsed, parsed)).signals.size)
         assertTrue(nwsBulletin(body, now.plusSeconds(3600)).signals.isEmpty())
-        item.getJSONObject("properties").put("status", "Test")
+        val fields = item.getJSONObject("properties")
+        fun observed(event: String): SkyScene? {
+            fields.put("event", event).put("certainty", "Observed")
+            return nwsBulletin(body, now).signals.single().observedScene(now)
+        }
+        assertEquals(SkyScene.Hurricane, observed("Hurricane Warning"))
+        assertEquals(SkyScene.TropicalStorm, observed("Tropical Storm Warning"))
+        assertEquals(SkyScene.BlowingDust, observed("Dust Storm Warning"))
+        assertNull(observed("Hurricane Watch"))
+        assertNull(observed("Hurricane Force Wind Warning"))
+        fields.put("ends", now.toString())
+        assertNull(observed("Hurricane Warning"))
+        fields.put("status", "Test")
         assertTrue(nwsBulletin(body, now).signals.isEmpty())
     }
 }

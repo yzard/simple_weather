@@ -75,6 +75,7 @@ class ProviderLimitsTest {
                 now.plusSeconds(30),
                 "https://example.org",
                 JSONObject(),
+                null,
             )
         val stored = Bulletin(listOf(sample), false).snapshot(now)
         assertEquals(1, cachedBulletin(stored, now)!!.signals.size)

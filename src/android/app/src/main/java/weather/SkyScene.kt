@@ -43,7 +43,7 @@ internal enum class SkyScene(
     Isolated("局地雷雨", "Isolated Storms", R.raw.sky_isolated, 95),
     Scattered("分散雷雨", "Scattered Storms", R.raw.sky_isolated, 95),
     Thunderstorms("雷雨", "Thunderstorms", R.raw.sky_thunder, 95),
-    StrongStorms("强雷暴", "Strong Storms", R.raw.sky_strong, 99),
+    StrongStorms("强雷暴", "Strong Storms", R.raw.sky_strong, 97),
     TropicalStorm("热带风暴", "Tropical Storm", R.raw.sky_hurricane, 95),
     Hurricane("飓风", "Hurricane", R.raw.sky_hurricane, 95);
 
@@ -88,8 +88,8 @@ internal fun Forecast.scene(): SkyScene {
         95 ->
             if (cover < 45) SkyScene.Isolated
             else if (cover < 75) SkyScene.Scattered else SkyScene.Thunderstorms
-        96,
-        99 -> SkyScene.StrongStorms
+        96, 99 -> SkyScene.Hail
+        97 -> SkyScene.StrongStorms
         77 -> SkyScene.Sleet
         71,
         73,
@@ -121,8 +121,8 @@ internal fun Forecast.scene(): SkyScene {
         48 -> SkyScene.Foggy
         else ->
             when {
-                wind >= 38 -> SkyScene.Windy
                 code == 3 -> SkyScene.Cloudy
+                wind >= 38 -> SkyScene.Windy
                 abs(Duration.between(today.rise, displayTime).toMinutes()) <= 25 &&
                     today.rise != today.set -> SkyScene.Dawn
                 abs(Duration.between(today.set, displayTime).toMinutes()) <= 25 &&

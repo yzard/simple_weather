@@ -26,6 +26,27 @@ class NewFeaturesTest {
     }
 
     @Test
+    fun onlyObservedHazardsAffectTheSkyAndExpireInCache() {
+        fun sample(event: String, certainty: String, onset: Instant): Signal {
+            val report = xml.replace(
+                "<event>大风</event>",
+                "<event>$event</event><certainty>$certainty</certainty><onset>$onset</onset>",
+            )
+            return parseCap(report, "", JSONObject(), now)!!
+        }
+        val dust = sample("沙尘暴黄色预警信号", "Observed", now)
+        val saved = Bulletin(listOf(dust), false).snapshot(now)
+        val restored = cachedBulletin(saved, now)!!.signals.single()
+        assertEquals(SkyScene.BlowingDust, restored.observedScene(now))
+        assertNull(restored.observedScene(now.plusSeconds(3600)))
+        assertNull(sample("台风", "Likely", now).observedScene(now))
+        assertNull(sample("台风", "Observed", now.plusSeconds(1)).observedScene(now))
+        assertNull(sample("大风", "Observed", now).observedScene(now))
+        assertEquals(SkyScene.Hail, sample("冰雹红色预警", "Observed", now).observedScene(now))
+        assertEquals(SkyScene.Hurricane, sample("台风", "Observed", now).observedScene(now))
+    }
+
+    @Test
     fun rejectInactiveCap() {
         for (text in
             listOf(

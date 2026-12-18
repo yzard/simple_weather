@@ -36,6 +36,16 @@ class WeatherVideoTest {
     }
 
     @Test
+    fun locationCardTracksNightCloudsAndPrecipitation() {
+        assertEquals(R.drawable.city_nightcloud, cityTexture(SkyScene.MostlyCloudy, false))
+        assertEquals(R.drawable.city_cumulus, cityTexture(SkyScene.MostlyCloudy, true))
+        assertEquals(R.drawable.city_stars, cityTexture(SkyScene.Clear, false))
+        assertEquals(R.drawable.city_rain, cityTexture(SkyScene.Drizzle, true))
+        assertEquals(R.drawable.city_snow, cityTexture(SkyScene.WintryMix, false))
+        assertEquals(R.drawable.city_thunder, cityTexture(SkyScene.StrongStorms, false))
+    }
+
+    @Test
     fun forecastSelectsRainMixedSnowAndStorms() {
         val raw =
             org.json.JSONObject(java.io.File("../../../tests/android/shanghai.json").readText())
@@ -45,9 +55,18 @@ class WeatherVideoTest {
             return Forecast(raw.toString()).scene()
         }
         assertEquals(SkyScene.LightRain, select(61))
-        assertEquals(SkyScene.StrongStorms, select(99))
+        assertEquals(SkyScene.StrongStorms, select(97))
+        for (code in listOf(96, 99)) {
+            assertEquals(SkyScene.Hail, select(code))
+            assertEquals(R.raw.sky_hail, select(code).resource(false))
+        }
         current.put("wind_speed_10m", 55)
         assertEquals(SkyScene.Blizzard, select(75))
+        current.put("cloud_cover", 86)
+        assertEquals(SkyScene.Cloudy, select(3))
+        current.put("wind_speed_10m", 4).put("time", "2026-12-18T12:00")
+        assertEquals(SkyScene.MostlyCloudy, select(2))
+        assertNotEquals(select(2).resource(true), select(3).resource(true))
         current.put("rain", .2).put("snowfall", .1)
         assertEquals(SkyScene.WintryMix, select(73))
     }

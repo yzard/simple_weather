@@ -7,7 +7,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// Share active requests across jobs, initial downloads and explicit retries.
+// Share active requests across jobs, app resumes and widget wake events.
 internal class ForecastRequests {
     private val active = ConcurrentHashMap<String, FutureTask<Result<Forecast>>>()
 

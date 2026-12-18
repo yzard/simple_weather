@@ -61,6 +61,9 @@ internal fun nwsBulletin(body: JSONObject, now: Instant): Bulletin {
                 expires,
                 "https://api.weather.gov/alerts/" + java.net.URLEncoder.encode(id, "UTF-8"),
                 feature.optJSONObject("geometry") ?: JSONObject(),
+                observationEnd(now, expires, fields.getString("sent")) {
+                    if (fields.isNull(it)) "" else fields.getString(it)
+                },
             )
         )
     }
@@ -128,6 +131,7 @@ internal fun Bulletin.snapshot(now: Instant): String {
                 .put("expires", signal.expires?.toString())
                 .put("link", signal.link)
                 .put("geometry", signal.geometry)
+                .put("observedUntil", signal.observedUntil?.toString())
         )
     }
     return JSONObject()
@@ -160,6 +164,7 @@ internal fun cachedBulletin(raw: String, now: Instant): Bulletin? {
                 expires,
                 item.getString("link"),
                 item.getJSONObject("geometry"),
+                item.optString("observedUntil").takeIf { it.isNotEmpty() }?.let(Instant::parse),
             )
         }
     return Bulletin(signals, data.getBoolean("incomplete") || age > 900)

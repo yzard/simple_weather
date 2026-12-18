@@ -80,7 +80,9 @@ class WidgetWakeReceiver : BroadcastReceiver() {
                         intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
                 )
                     context.scheduleForecasts()
-                context.applicationContext.redrawWidgets()
+                context.applicationContext.redrawWidgets(
+                    intent.action == Intent.ACTION_SCREEN_ON || intent.action == Intent.ACTION_USER_PRESENT
+                )
             } finally {
                 pending.finish()
             }

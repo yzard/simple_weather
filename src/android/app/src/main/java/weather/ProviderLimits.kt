@@ -28,8 +28,8 @@ internal enum class Provider(val windows: List<Window>) {
     Relay(listOf(Window(1000, 4), Window(60_000, 60))),
     Geocoder(listOf(Window(1000, 2))),
     Norway(listOf(Window(1000, 19))),
-    // OpenFreeMap publishes no fixed quota. Its tile semaphore still caps concurrency.
-    VectorTiles(emptyList()),
+    // Local burst cap in addition to the four concurrent tile downloads.
+    VectorTiles(listOf(Window(1000, 24))),
     RasterTiles(listOf(Window(1000, 4))),
     Radar(listOf(Window(60000, 100))),
     National(listOf(Window(1000, 2))),
@@ -101,7 +101,6 @@ private object ProviderLimits {
         val now = System.currentTimeMillis()
         val blocked = prefs.getLong("$key.until", 0)
         if (blocked > now) return blocked - now
-        if (source.windows.isEmpty()) return 0L
         val cutoff = now - source.windows.maxOf { it.millis }
         val recent =
             prefs.getString(key, "").orEmpty().split(',').mapNotNull {

@@ -28,7 +28,6 @@ internal fun SkyBackdrop(
     scene: SkyScene,
     day: Boolean,
     enabled: Boolean,
-    brightOvercast: Boolean,
     moon: MoonView?,
 ) {
     val code = scene.code
@@ -55,15 +54,6 @@ internal fun SkyBackdrop(
             onPauseOrDispose { active = false }
         }
         if (playing) key(clip) { SkyVideo(clip, day && clip == R.raw.sky_blue) { opaque = it } }
-        if (brightOvercast && day && scene == SkyScene.Cloudy)
-            Box(
-                Modifier.fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0x706bb2dc), Color(0xa998cfe9), Color(0xb6b7e2e9))
-                        )
-                    )
-            )
         if (day && clip == R.raw.sky_blue)
             Canvas(Modifier.fillMaxSize()) {
                 val crop = skyScale(size.width.toInt(), size.height.toInt(), 2160, 3840)
@@ -187,7 +177,7 @@ internal fun SkyBackdrop(
         }
         val atmosphere =
             when (scene) {
-                SkyScene.Cloudy -> if (day) Color.Transparent else Color(0xce0b0f1d)
+                SkyScene.Cloudy -> if (day) Color(0x2426303b) else Color(0xce0b0f1d)
                 SkyScene.Hot -> Color(0x33ffa43e)
                 SkyScene.Frigid -> Color(0x446cafff)
                 SkyScene.Haze -> Color(0x55b4a58e)
@@ -239,7 +229,6 @@ fun EffectsPreview(close: () -> Unit) {
             scene,
             day,
             true,
-            false,
             remember(city) { moonView(java.time.ZonedDateTime.now(), city) },
         )
         Column(

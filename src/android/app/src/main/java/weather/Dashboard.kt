@@ -38,7 +38,6 @@ fun Dashboard(
     active: Boolean,
     fullMap: Boolean,
     setMap: (Boolean) -> Unit,
-    refresh: () -> Unit,
     select: (Day) -> Unit,
     choose: (City) -> Unit,
 ) {
@@ -191,14 +190,12 @@ fun Dashboard(
                 fontSize = 12.sp,
             )
         if (error || data.age() > 90)
-            TextButton(onClick = refresh) {
-                Text(
-                    (if (usesChinese) "缓存 · ${clock(data.updated)}   重试"
-                    else "Saved · ${clock(data.updated)}   Retry"),
-                    color = Color.White,
-                )
-            }
-        CardSplash(data.scene())
+            Text(
+                localText("缓存", "Saved") + " · " + clock(data.updated),
+                color = Color.White,
+                fontSize = 13.sp,
+            )
+        CardSplash(weatherScene(place, data))
 
         RainCard(place, data, active, { wet = it }, if (report?.signals.isNullOrEmpty()) null else alerts)
         if (data.chinaAir()) airCard()
@@ -453,13 +450,13 @@ fun Dashboard(
         Box(Modifier.onGloballyPositioned { climateVisible = !it.boundsInWindow().isEmpty }) {
             ClimateCard(place, data, f, climate, climateError) { retry++ }
         }
-        TextButton(onClick = refresh, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                (if (data.norway) "MET Norway" else "Open-Meteo") +
-                    "  ·  ${clock(data.updated)}  ↻",
-                color = Color.White,
-            )
-        }
+        Text(
+            (if (data.norway) "MET Norway" else "Open-Meteo") + "  ·  " + clock(data.updated),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            color = Color.White,
+            fontSize = 14.sp,
+        )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             TextButton(
                 onClick = { context.openWeb("https://www.eso.org/public/images/eso0932a/") }
@@ -486,7 +483,6 @@ internal fun ForecastPlaceholder(
     f: Boolean,
     hinge: FoldingFeature?,
     error: Boolean,
-    retry: () -> Unit,
 ) {
     ForecastFrame(
         place,
@@ -497,12 +493,10 @@ internal fun ForecastPlaceholder(
         rememberScrollState(),
         {
             if (error)
-                TextButton(onClick = retry, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        localText("暂时无法获取天气 · 轻触重试", "Weather unavailable · Tap to retry"),
-                        color = Color.White,
-                    )
-                }
+                Text(
+                    localText("天气暂不可用，将自动重试", "Weather unavailable. Retrying automatically."),
+                    color = Color.White,
+                )
             GlassCard {
                 Text(
                     localText("逐小时预报", "Hourly Forecast"),

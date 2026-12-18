@@ -144,32 +144,6 @@ fun Weather(hinge: FoldingFeature?) {
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    fun refreshNow(city: City) {
-        scope.launch {
-            val result =
-                withContext(Dispatchers.IO) {
-                    context.readForecast(city, ForecastTrigger.Manual).also {
-                        context.redrawWidgets()
-                        runCatching { context.updatedBulletin(city) }
-                    }
-                }
-            result.forecast?.let { forecasts[city.key] = it }
-            if (result.offline) {
-                val limited = context.openMeteoPaused()
-                Toast.makeText(
-                        context,
-                        if (limited)
-                            localText(
-                                "天气服务已限流，稍后再试",
-                                "Weather service rate limit reached. Try again later.",
-                            )
-                        else localText("暂时无法刷新，请稍后再试", "Could not refresh. Try again later."),
-                        Toast.LENGTH_SHORT,
-                    )
-                    .show()
-            }
-        }
-    }
     val current = forecasts[place.key]
     val localPage = cities.firstOrNull { it.local }
     if (localPage != null) district(localPage)
@@ -261,22 +235,16 @@ fun Weather(hinge: FoldingFeature?) {
                 settled?.let { moonView(it.displayTime.atZone(it.zone), skyCity) }
             }
         if (settled != null) {
-            val transition =
-                Triple(
-                    settled.scene(),
-                    settled.daylight,
-                    settled.current.optInt("cloud_cover", 100) < 92,
-                )
+            val transition = weatherScene(skyCity, settled) to settled.daylight
             Crossfade(
                 transition,
                 animationSpec = tween(680),
                 label = localText("城市天空", "City sky"),
-            ) { (scene, day, bright) ->
+            ) { (scene, day) ->
                 SkyBackdrop(
                     scene,
                     day,
                     !list && details == null && mapPlace == null && !previewEffects,
-                    bright,
                     phase,
                 )
             }
@@ -310,7 +278,7 @@ fun Weather(hinge: FoldingFeature?) {
                     delay(minOf(900000L, untilBoundary.coerceAtLeast(1000L)))
                 }
             }
-            if (data == null) ForecastPlaceholder(city, f, hinge, error) { refreshNow(city) }
+            if (data == null) ForecastPlaceholder(city, f, hinge, error)
             else
                 Dashboard(
                     city,
@@ -321,7 +289,6 @@ fun Weather(hinge: FoldingFeature?) {
                     resumed && selectedPage && details == null,
                     mapPlace == city,
                     { mapPlace = if (it) city else null },
-                    { refreshNow(city) },
                     { details = it },
                     { city ->
                         goLocal = false
@@ -473,7 +440,6 @@ fun Weather(hinge: FoldingFeature?) {
                 follow,
                 { on -> if (on) locate() else enableFollow(false) },
                 locationStatus,
-                { refreshNow(place) },
                 {
                     list = false
                     previewEffects = true
@@ -539,6 +505,10 @@ fun Modifier.glass() =
 
 fun clock(time: java.time.LocalDateTime) = time.format(DateTimeFormatter.ofPattern("HH:mm"))
 
+private enum class LocationMenu { Main, About, Tests }
+
+internal const val PREVIEW_TAPS = 4
+
 @Composable
 fun Locations(
     cities: List<City>,
@@ -553,7 +523,6 @@ fun Locations(
     follow: Boolean,
     toggle: (Boolean) -> Unit,
     locationStatus: String,
-    refreshCurrent: () -> Unit,
     effects: () -> Unit,
     reorder: (List<City>) -> Unit,
     delete: (City) -> Unit,
@@ -561,7 +530,11 @@ fun Locations(
     val context = LocalContext.current
     var showUnits by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    var tools by remember { mutableStateOf(false) }
+    var section by remember { mutableStateOf(LocationMenu.Main) }
+    var versionTaps by remember { mutableIntStateOf(0) }
+    var unlocked by remember { mutableStateOf(context.store().getBoolean("previews.enabled", false)) }
+    val menuScroll = rememberScrollState()
+    LaunchedEffect(section) { menuScroll.scrollTo(0) }
     if (showUnits) {
         BackHandler { showUnits = false }
         UnitPanel(mode, selectMode) { showUnits = false }
@@ -671,7 +644,8 @@ fun Locations(
                         Box {
                             IconButton(
                                 {
-                                    tools = false
+                                    section = LocationMenu.Main
+                                    versionTaps = 0
                                     menu = true
                                 },
                                 Modifier.size(40.dp).glass(),
@@ -686,18 +660,10 @@ fun Locations(
                                 menu,
                                 { menu = false },
                                 shape = RoundedCornerShape(22.dp),
+                                scrollState = menuScroll,
                                 containerColor = Color(0xf0435264),
                             ) {
-                                if (!tools) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(localText("刷新当前地点", "Refresh Current Location"))
-                                        },
-                                        onClick = {
-                                            menu = false
-                                            refreshCurrent()
-                                        },
-                                    )
+                                if (section == LocationMenu.Main) {
                                     DropdownMenuItem(
                                         text = { Text(localText("编辑列表", "Edit List")) },
                                         onClick = {
@@ -714,30 +680,6 @@ fun Locations(
                                     )
                                     HorizontalDividerLine()
                                     DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                localText("摄氏度", "Celsius") +
-                                                    if (mode == 0) " ✓" else ""
-                                            )
-                                        },
-                                        onClick = {
-                                            selectMode(0)
-                                            menu = false
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                localText("华氏度", "Fahrenheit") +
-                                                    if (mode == 1) " ✓" else ""
-                                            )
-                                        },
-                                        onClick = {
-                                            selectMode(1)
-                                            menu = false
-                                        },
-                                    )
-                                    DropdownMenuItem(
                                         text = { Text(localText("单位", "Units")) },
                                         onClick = {
                                             menu = false
@@ -746,15 +688,46 @@ fun Locations(
                                     )
                                     HorizontalDividerLine()
                                     DropdownMenuItem(
-                                        text = {
-                                            Text(localText("预览与测试  ›", "Previews & Tests  ›"))
-                                        },
-                                        onClick = { tools = true },
+                                        text = { Text(localText("关于  ›", "About  ›")) },
+                                        onClick = { section = LocationMenu.About },
                                     )
-                                } else {
+                                } else if (section == LocationMenu.About) {
                                     DropdownMenuItem(
                                         text = { Text(localText("‹  返回", "‹  Back")) },
-                                        onClick = { tools = false },
+                                        onClick = {
+                                            section = LocationMenu.Main
+                                            versionTaps = 0
+                                        },
+                                    )
+                                    HorizontalDividerLine()
+                                    Text(
+                                        "Simple Weather",
+                                        Modifier.padding(start = 16.dp, end = 24.dp, top = 16.dp),
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(localText("版本 ", "Version ") + BuildConfig.VERSION_NAME)
+                                        },
+                                        onClick = {
+                                            if (!unlocked && ++versionTaps == PREVIEW_TAPS) {
+                                                unlocked = true
+                                                context.store().edit().putBoolean("previews.enabled", true).apply()
+                                            }
+                                        },
+                                    )
+                                    if (unlocked) {
+                                        HorizontalDividerLine()
+                                        DropdownMenuItem(
+                                            text = { Text(localText("预览与测试  ›", "Previews & Tests  ›")) },
+                                            onClick = { section = LocationMenu.Tests },
+                                        )
+                                    }
+                                } else {
+                                    DropdownMenuItem(
+                                        text = { Text(localText("‹  关于", "‹  About")) },
+                                        onClick = { section = LocationMenu.About },
                                     )
                                     DropdownMenuItem(
                                         text = { Text(localText("天气效果预览", "Weather Effects")) },
