@@ -207,7 +207,7 @@ internal fun ForecastSurface(
     vertical: Dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    FoldingSurface(horizontal, vertical, true, null, null, content)
+    FoldingSurface(horizontal, vertical, true, null, null, content = content)
 }
 
 @Composable

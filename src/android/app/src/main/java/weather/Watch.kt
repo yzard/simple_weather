@@ -342,7 +342,7 @@ internal fun RainCard(
     val snow = data.snowSoon()
     val kind = if (snow) localText("降雪", "Snow") else localText("降雨", "Rain")
     var expanded by remember(city) { mutableStateOf(false) }
-    ForecastSurface(14.dp, 11.dp) {
+    RainSurface(weatherScene(city, data)) {
         val o = result
         Column(Modifier.fillMaxWidth().clickable { expanded = !expanded }) {
             Text(

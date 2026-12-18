@@ -20,7 +20,7 @@ for clip in "${clips[@]}"; do
 done
 
 # The top edge of the card crosses row 182. Frames must include both the
-# airborne splash and a trail below the edge, on the same five-second loop.
+# airborne splash aligned to the rim, on the same five-second loop.
 python3 - <<'PY'
 from pathlib import Path
 
@@ -28,9 +28,12 @@ for density in ("light", "heavy"):
     path = Path(f"splash_{density}.webp")
     raw = path.read_bytes()
     assert raw[:4] == b"RIFF" and raw[8:12] == b"WEBP", path
+    assert raw[12:16] == b"VP8X", path
+    assert 1 + int.from_bytes(raw[24:27], "little") == 2160, path
+    assert 1 + int.from_bytes(raw[27:30], "little") == 202, path
     offset = 12
     durations = []
-    trails = 0
+    impacts = 0
     while offset < len(raw):
         size = int.from_bytes(raw[offset + 4 : offset + 8], "little")
         chunk = raw[offset + 8 : offset + 8 + size]
@@ -38,10 +41,10 @@ for density in ("light", "heavy"):
             top = 2 * int.from_bytes(chunk[3:6], "little")
             height = 1 + int.from_bytes(chunk[9:12], "little")
             durations.append(int.from_bytes(chunk[12:15], "little"))
-            if top < 182 and top + height > 240:
-                trails += 1
+            if top < 182 and top + height >= 175:
+                impacts += 1
         offset += 8 + size + size % 2
-    assert len(durations) == 300 and sum(durations) == 5000, path
-    assert trails > 150, (path, trails)
-    print(f"{path} OK ({trails} frames with trails)")
+    assert len(durations) == 300 and sum(durations) == 5000 and set(durations) == {16, 17}, path
+    assert impacts >= 285, (path, impacts)
+    print(f"{path} OK ({impacts} frames with impacts)")
 PY

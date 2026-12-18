@@ -125,6 +125,7 @@ internal fun FoldingSurface(
     pinHeader: Boolean,
     heading: String?,
     controls: (@Composable () -> Unit)?,
+    splash: Int? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val viewport = LocalViewport.current
@@ -242,5 +243,7 @@ internal fun FoldingSurface(
                 }
             }
         }
+        if (splash != null)
+            CardSplash(splash, Modifier.matchParentSize(), fold)
     }
 }

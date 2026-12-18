@@ -195,8 +195,6 @@ fun Dashboard(
                 color = Color.White,
                 fontSize = 13.sp,
             )
-        CardSplash(weatherScene(place, data))
-
         RainCard(place, data, active, { wet = it }, if (report?.signals.isNullOrEmpty()) null else alerts)
         if (data.chinaAir()) airCard()
         FoldingSurface(

@@ -250,8 +250,7 @@ fun EffectsPreview(close: () -> Unit) {
             Spacer(Modifier.weight(1f))
             Box(Modifier.widthIn(max = 560.dp).align(Alignment.CenterHorizontally)) {
                 Column {
-                    CardSplash(scene)
-                    GlassCard {
+                    RainSurface(scene) {
                         Column(
                             Modifier.heightIn(max = 208.dp).verticalScroll(rememberScrollState())
                         ) {

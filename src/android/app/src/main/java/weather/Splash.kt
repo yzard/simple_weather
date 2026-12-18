@@ -10,15 +10,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun CardSplash(scene: SkyScene) {
-    val resource = scene.splash ?: return
+internal fun RainSurface(scene: SkyScene, content: @Composable ColumnScope.() -> Unit) {
+    FoldingSurface(14.dp, 11.dp, true, null, null, scene.splash, content)
+}
+
+@Composable
+internal fun CardSplash(resource: Int, modifier: Modifier, fold: State<CardFold>) {
     if (Build.VERSION.SDK_INT < 28) return
     val context = LocalContext.current
     var running by remember { mutableStateOf(false) }
@@ -47,28 +51,30 @@ internal fun CardSplash(scene: SkyScene) {
                     }
             }
         animation?.let { drawable ->
-            // The impact line is 182 px down the 428 px animation. Keep that line
-            // on the card rim while the trails run over the glass without taking layout space.
-            Box(Modifier.fillMaxWidth().height(0.dp).zIndex(1f)) {
-                AndroidView(
-                    factory = {
-                        ImageView(it).apply {
-                            scaleType = ImageView.ScaleType.FIT_XY
-                            setImageDrawable(drawable)
-                            drawable.start()
-                        }
-                    },
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(horizontal = 18.dp)
-                            .offset(y = 6.dp)
-                            .requiredHeight(76.dp),
-                    onReset = null,
-                    onRelease = {
-                        drawable.stop()
-                        it.setImageDrawable(null)
-                    },
-                )
+            Box(modifier.graphicsLayer { alpha = 1f - fold.value.progress }) {
+                GlassDrops(resource == R.raw.splash_heavy, Modifier.matchParentSize())
+                Box(Modifier.fillMaxWidth().height(0.dp)) {
+                    AndroidView(
+                        factory = {
+                            ImageView(it).apply {
+                                scaleType = ImageView.ScaleType.FIT_XY
+                                setImageDrawable(drawable)
+                                drawable.start()
+                            }
+                        },
+                        // Place row 182 of the 202 px spray on the card rim.
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .padding(horizontal = 18.dp)
+                                .offset(y = (-14.4).dp)
+                                .requiredHeight(36.dp),
+                        onReset = null,
+                        onRelease = {
+                            drawable.stop()
+                            it.setImageDrawable(null)
+                        },
+                    )
+                }
             }
         }
     }
