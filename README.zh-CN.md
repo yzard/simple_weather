@@ -76,3 +76,7 @@ Android 9 及以上版本使用安装脚本时，会同时安装 APK 和对应�
 下一小时降水优先根据近期雷达回波移动估算，条件不足时采用 15 分钟预报估算每段强度。雨雪起止时间和气象预警送达会受数据覆盖、网络和系统后台限制影响。强行停止应用会中断监测。紧急情况请以当地主管部门公告为准。
 
 [数据和素材来源](docs/credits.md) · [验证方法](docs/verification.md) · [Android 源码](src/android) · [中继源码](src/relay)
+
+## 许可证
+
+Simple Weather 源码采用 [MIT 许可证](LICENSE)。[第三方数据和素材](docs/credits.md)仍适用各自的使用条款。

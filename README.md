@@ -76,3 +76,7 @@ Search terms go to geocoding services. Weather providers receive coordinates for
 The next-hour chart extrapolates recent radar echoes where possible. Otherwise it estimates intensity from 15-minute forecasts. Precipitation onset, clearing times and severe alert delivery depend on data coverage, network conditions and Android background restrictions. Force-stopping the app interrupts monitoring. Follow local authorities for emergency guidance.
 
 [Data and artwork credits](docs/credits.md) · [Verification](docs/verification.md) · [Android source](src/android) · [Relay source](src/relay)
+
+## License
+
+Simple Weather’s source code is available under the [MIT License](LICENSE). [Third-party data and artwork](docs/credits.md) remain subject to their respective terms.
