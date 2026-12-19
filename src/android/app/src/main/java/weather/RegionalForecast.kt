@@ -17,6 +17,7 @@ internal fun Forecast.panelColor() =
     when {
         !daylight && code <= 1 -> Color(0x9a272947)
         !daylight -> Color(0x942b313d)
+        snowSymbol(code) -> Color(0x89506f91)
         code <= 1 -> Color(0x52274e87)
         code == 2 -> Color(0x5a355d74)
         else -> Color(0x6633455a)
@@ -27,10 +28,9 @@ internal fun Forecast.feelsDifferent() = !norway && abs(value("apparent_temperat
 internal fun Forecast.focusWind() = value("wind_speed_10m") >= 20
 
 internal fun Forecast.snowSoon() =
-    code in 71..77 ||
-        code in 85..86 ||
+    snowSymbol(code) ||
         upcoming.take(2).any {
-            (it.code in 71..77 || it.code in 85..86) &&
+            snowSymbol(it.code) &&
                 (it.rain >= 20 || (it.metrics[Metric.Amount] ?: 0) > 0)
         }
 

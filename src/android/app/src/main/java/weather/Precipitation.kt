@@ -23,6 +23,13 @@ internal fun skyTint(shade: Color, atmosphere: Color): List<Color> =
         shade.copy(alpha = shade.alpha + extra).compositeOver(atmosphere)
     }
 
+// The snow footage is darkest at the top. Lift the clouds behind the header
+// while keeping the lower half blue enough for white text on translucent cards.
+internal fun daylightSnow(scene: SkyScene, day: Boolean) =
+    day && snowSymbol(scene.code) && scene != SkyScene.Sleet
+
+internal val snowSkyTint = listOf(Color(0x99d1e4ff), Color(0x52afcef1), Color(0x7149698d), Color(0x99517aa3))
+
 @Composable
 internal fun SkyBackdrop(
     scene: SkyScene,
@@ -209,7 +216,10 @@ internal fun SkyBackdrop(
         Box(
             Modifier.fillMaxSize()
                 .background(
-                    remember(shade, atmosphere) { Brush.verticalGradient(skyTint(shade, atmosphere)) }
+                    remember(scene, day, shade, atmosphere) {
+                        val colors = if (daylightSnow(scene, day)) snowSkyTint else skyTint(shade, atmosphere)
+                        Brush.verticalGradient(colors)
+                    }
                 )
         )
     }

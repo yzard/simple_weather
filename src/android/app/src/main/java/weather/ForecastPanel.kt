@@ -32,6 +32,7 @@ internal enum class ForecastMode(private val chinese: String, private val englis
 
 private val cyan = Color(0xff55d4fc)
 private val teal = Color(0xff42d6cb)
+private val precipitationGap = 2.67.dp
 
 internal data class ForecastSlot(val hour: Hour, val solar: LocalDateTime?, val sunrise: Boolean)
 
@@ -61,7 +62,7 @@ private fun speed(n: Int) = measure(Metric.Wind, n).substringBefore(' ')
 private fun speedUnit() = measure(Metric.Wind, 0).substringAfter(' ')
 
 @Composable
-internal fun ModeSwitch(mode: ForecastMode, change: (ForecastMode) -> Unit) {
+internal fun ModeSwitch(mode: ForecastMode, snow: Boolean, change: (ForecastMode) -> Unit) {
     val x by
         animateDpAsState(
             37.dp * mode.ordinal,
@@ -90,7 +91,8 @@ internal fun ModeSwitch(mode: ForecastMode, change: (ForecastMode) -> Unit) {
                     when (option) {
                         ForecastMode.Conditions -> Symbol(if (mode == option) 2 else 3, true, 20.dp)
                         ForecastMode.Rain ->
-                            Canvas(Modifier.size(16.dp)) {
+                            if (snow) Symbol(73, true, 20.dp)
+                            else Canvas(Modifier.size(16.dp)) {
                                 val path =
                                     Path().apply {
                                         moveTo(center.x, 0f)
@@ -174,7 +176,7 @@ internal fun ForecastPanel(
                 )
                 Text(caption, fontSize = 12.sp, lineHeight = 15.sp, color = Color.White.copy(.75f))
             }
-            ModeSwitch(mode, change)
+            ModeSwitch(mode, data.snowSoon(), change)
         }
     }
     Spacer(Modifier.height(7.dp))
@@ -261,8 +263,11 @@ private fun HourReading(slot: ForecastSlot, mode: ForecastMode, next: Hour?, f: 
                         )
                     }
                 mode == ForecastMode.Conditions ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Symbol(h.code, h.day, 26.dp)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(precipitationGap),
+                    ) {
+                        Symbol(h.iconCode, h.day, 26.dp)
                         if (h.rain >= 30)
                             Text("${h.rain}%", color = cyan, fontSize = 11.sp, lineHeight = 12.sp)
                     }
@@ -384,6 +389,7 @@ internal fun DailyPanel(data: Forecast, f: Boolean, mode: ForecastMode, select: 
                             Column(
                                 Modifier.weight(1f),
                                 horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(precipitationGap),
                             ) {
                                 Symbol(d.code, true, 20.dp)
                                 if (d.rain >= 30)

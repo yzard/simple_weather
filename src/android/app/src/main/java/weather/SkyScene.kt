@@ -82,7 +82,7 @@ internal fun Forecast.scene(): SkyScene {
     val wind = current.optDouble("wind_speed_10m", 0.0)
     val sun = daylight && cover < 55
     val today = days.first()
-    if (current.optDouble("snowfall") > 0 && current.optDouble("rain") > 0 && code < 95)
+    if (mixed)
         return SkyScene.WintryMix
     return when (code) {
         95 ->

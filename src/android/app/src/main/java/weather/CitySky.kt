@@ -78,6 +78,7 @@ internal fun CitySky(city: City, forecast: Forecast, modifier: Modifier) {
         }
         val shade = when {
             !day && !stars && texture != R.drawable.city_nightcloud -> Color(0xb00e1421)
+            daylightSnow(scene, day) -> Color(0x42bdd8f5)
             scene == SkyScene.BlowingDust -> Color(0x99b6844f)
             scene == SkyScene.Cloudy -> Color(0x48202b38)
             scene == SkyScene.MostlyCloudy -> Color(0x5033445e)

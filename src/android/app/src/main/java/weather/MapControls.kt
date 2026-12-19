@@ -276,7 +276,7 @@ internal fun MapPlaces(layer: Layer, f: Boolean, close: () -> Unit, pick: (City)
                                     CircleShape,
                                 )
                         )
-                    else if (data != null) Symbol(data.code, data.daylight, 24.dp)
+                    else if (data != null) Symbol(data.iconCode, data.daylight, 24.dp)
                 }
             }
         }

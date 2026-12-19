@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.*
 import java.net.URLEncoder
 import java.time.*
@@ -336,12 +337,16 @@ fun WarningCard(
         }
     val headlineContent: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().clickable { show = true }) {
-            Text(
-                if (embedded) "⚠  $headline" else localText("⚠  恶劣天气", "⚠  Severe Weather"),
-                fontSize = 16.sp,
-                lineHeight = 21.sp,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.severe_weather), null, tint = Color.White)
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    if (embedded) headline else localText("恶劣天气", "Severe Weather"),
+                    fontSize = 16.sp,
+                    lineHeight = 21.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                )
+            }
             if (!embedded) Text(headline, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2)
             Text(
                 list.first().issuer.ifBlank { "WMO" },

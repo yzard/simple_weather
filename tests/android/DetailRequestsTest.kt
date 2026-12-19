@@ -16,7 +16,7 @@ class DetailRequestsTest {
 
     @Test
     fun minuteRequestNeedsRainOrSnowNowOrInTheNextHour() {
-        fun hour(code: Int) = Hour(LocalDateTime.MIN, 1, code, false, 0, emptyMap())
+        fun hour(code: Int) = Hour(LocalDateTime.MIN, 1, code, false, 0, emptyMap(), false)
         assertTrue(needsMinuteForecast(82, emptyList()))
         assertTrue(needsMinuteForecast(3, listOf(hour(3), hour(75))))
         assertTrue(needsMinuteForecast(3, listOf(hour(2).copy(metrics = mapOf(Metric.Amount to 1)))))

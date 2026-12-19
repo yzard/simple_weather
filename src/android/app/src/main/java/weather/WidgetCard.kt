@@ -160,7 +160,7 @@ fun Canvas.compactWidget(
     )
     if (rain != null) {
         if (wide) {
-            symbol(data.code, data.daylight, w - pad - 9f * unit, top, 20f * unit)
+            symbol(data.iconCode, data.daylight, w - pad - 9f * unit, top, 20f * unit)
             text.line(rain.summary, w - pad, h * .31f, 15f * unit, w * .53f, right, semibold)
         } else {
             text.line(rain.summary, pad, h * .565f, 13.5f * unit, w - pad * 2, left, semibold)
@@ -170,7 +170,7 @@ fun Canvas.compactWidget(
     }
     if (!wide) {
         val icon = 22f * unit
-        symbol(data.code, data.daylight, pad + icon * .44f, h * .638f, icon)
+        symbol(data.iconCode, data.daylight, pad + icon * .44f, h * .638f, icon)
         text.line(
             data.currentCondition(),
             pad,
@@ -195,7 +195,7 @@ fun Canvas.compactWidget(
     }
     val edge = w - pad
     val icon = 20f * unit
-    symbol(data.code, data.daylight, edge - icon * .44f, top, icon)
+    symbol(data.iconCode, data.daylight, edge - icon * .44f, top, icon)
     if (data.projected || data.age() > 90)
         text.line(
             localText("缓存", "Saved"),
@@ -223,7 +223,7 @@ fun Canvas.compactWidget(
             semibold,
         )
         text.paint.alpha = 255
-        symbol(a.code, a.day, x, h * .712f, 22f * font)
+        symbol(a.iconCode, a.day, x, h * .712f, 22f * font)
         text.line(t(a.temp), x, h * .874f, 14f * font, column * .94f, center, semibold)
     }
 }

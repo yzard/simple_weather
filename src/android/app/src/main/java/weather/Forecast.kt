@@ -100,7 +100,10 @@ data class Hour(
     val day: Boolean,
     val rain: Int,
     val metrics: Map<Metric, Int>,
-)
+    val mixed: Boolean,
+) {
+    val iconCode get() = if (mixed) 67 else code
+}
 
 data class Day(
     val low: Int,
@@ -146,6 +149,9 @@ class Forecast(raw: String, instant: Instant?, place: City?) {
                                     .roundToInt()
                         }
                         .toMap(),
+                    number("weather_code") < 95 &&
+                        (optJSONArray("rain")?.optDouble(i) ?: 0.0) > 0 &&
+                        (optJSONArray("snowfall")?.optDouble(i) ?: 0.0) > 0,
                 )
             }
         }
@@ -200,6 +206,8 @@ class Forecast(raw: String, instant: Instant?, place: City?) {
 
     val temp = value("temperature_2m")
     val code = value("weather_code")
+    val mixed = code < 95 && current.optDouble("rain") > 0 && current.optDouble("snowfall") > 0
+    val iconCode = if (mixed) 67 else code
     val daylight =
         if (instant == null) value("is_day") == 1
         else {

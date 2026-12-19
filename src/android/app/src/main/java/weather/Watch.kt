@@ -345,13 +345,19 @@ internal fun RainCard(
     RainSurface(weatherScene(city, data)) {
         val o = result
         Column(Modifier.fillMaxWidth().clickable { expanded = !expanded }) {
-            Text(
-                if (snow) localText("❄  降雪预报", "❄  Snow Forecast")
-                else localText("☂  降雨预报", "☂  Rain Forecast"),
-                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (snow) {
+                    Symbol(73, true, 20.dp)
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(
+                    if (snow) localText("降雪预报", "Snow Forecast")
+                    else localText("☂  降雨预报", "☂  Rain Forecast"),
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                )
+            }
             if (o == null) {
                 if (failed)
                     Text(

@@ -7,6 +7,50 @@ import org.junit.Test
 
 class WeatherVideoTest {
     @Test
+    fun winterIconsDistinguishHeavyAndMixedPrecipitation() {
+        for (code in listOf(71, 73, 85)) assertEquals(WinterIcon.Flake, winterIcon(code))
+        for (code in listOf(75, 86)) assertEquals(WinterIcon.HeavySnow, winterIcon(code))
+        for (code in listOf(66, 67, 77)) assertEquals(WinterIcon.Mixed, winterIcon(code))
+        assertNull(winterIcon(61))
+        val raw = org.json.JSONObject(java.io.File("../../../tests/android/shanghai.json").readText())
+        raw.getJSONObject("current").put("rain", .1).put("snowfall", .01).put("weather_code", 73)
+        val hourly = raw.getJSONObject("hourly")
+        hourly.put("rain", org.json.JSONArray("[0.1,0.1]")).put("snowfall", org.json.JSONArray("[0.01,0.01]"))
+        hourly.getJSONArray("weather_code").put(0, 73).put(1, 95)
+        val weather = Forecast(raw.toString())
+        assertEquals(73, weather.code)
+        assertEquals(WinterIcon.Mixed, winterIcon(weather.iconCode))
+        assertEquals(WinterIcon.Mixed, winterIcon(weather.hours.first().iconCode))
+        assertEquals(95, weather.hours[1].iconCode)
+    }
+
+    @Test
+    fun snowSwitchFollowsTheForecast() {
+        val raw = org.json.JSONObject(java.io.File("../../../tests/android/shanghai.json").readText())
+        val current = raw.getJSONObject("current")
+        for (code in listOf(71, 73, 75, 77, 85, 86)) {
+            current.put("weather_code", code)
+            assertTrue(snowSymbol(code))
+            assertTrue(Forecast(raw.toString()).snowSoon())
+        }
+        for (code in listOf(0, 3, 61, 67, 80, 82, 95)) assertFalse(snowSymbol(code))
+    }
+
+    @Test
+    fun daylightSnowLiftsTheHeaderAndPreservesTheNightPalette() {
+        for (scene in listOf(SkyScene.Flurries, SkyScene.Snow, SkyScene.HeavySnow, SkyScene.Blizzard)) {
+            assertTrue(daylightSnow(scene, true))
+            assertFalse(daylightSnow(scene, false))
+        }
+        assertFalse(daylightSnow(SkyScene.Cloudy, true))
+        assertFalse(daylightSnow(SkyScene.Rain, true))
+        val sky = Color(0xff33465c)
+        val top = snowSkyTint.first().compositeOver(sky)
+        assertTrue(top.blue > top.red && top.green > .6f)
+        assertTrue(top.green > snowSkyTint.last().compositeOver(sky).green)
+    }
+
+    @Test
     fun combinedSkyTintPreservesNightAndDayCompositing() {
         val shade = Color(0x590e1125)
         for (tint in listOf(Color.Transparent, Color(0xce0b0f1d), Color(0x33ffa43e))) {

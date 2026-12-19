@@ -26,7 +26,7 @@ fun CompactForecast(city: City, data: Forecast?, f: Boolean, next: () -> Unit) {
         )
         if (data != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Symbol(data.code, data.daylight, 28.dp)
+                Symbol(data.iconCode, data.daylight, 28.dp)
                 Text(temperature(data.temp, f), fontSize = 33.sp)
             }
             Text(data.currentCondition())
@@ -44,7 +44,7 @@ fun CompactForecast(city: City, data: Forecast?, f: Boolean, next: () -> Unit) {
             data.upcoming.drop(1).take(6).forEach { h ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(clock(h.time) + "  ", fontSize = 13.sp)
-                    Symbol(h.code, h.day, 18.dp)
+                    Symbol(h.iconCode, h.day, 18.dp)
                     Text("  " + temperature(h.temp, f), fontSize = 13.sp)
                 }
             }

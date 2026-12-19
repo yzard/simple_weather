@@ -202,7 +202,7 @@ fun Dashboard(
             7.dp,
             true,
             localText("逐小时预报", "Hourly Forecast"),
-            { ModeSwitch(mode) { mode = it } },
+            { ModeSwitch(mode, data.snowSoon()) { mode = it } },
         ) {
             ForecastPanel(data, f, mode) { mode = it }
         }
@@ -755,7 +755,7 @@ fun DetailChart(hours: List<Hour>, f: Boolean) {
         HourStrip(hours, 80.sp) { i, h ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text((if (usesChinese) "${h.time.hour}时" else "${h.time.hour}:00"))
-                Symbol(h.code, h.day, 25.dp)
+                Symbol(h.iconCode, h.day, 25.dp)
                 Text(value(values[i]), fontSize = 14.sp)
             }
         }

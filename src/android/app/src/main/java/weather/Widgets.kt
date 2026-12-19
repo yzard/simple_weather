@@ -344,7 +344,7 @@ fun Canvas.widget(
     }
     val hilo = localText("最高", "H:") + t(today.high) + localText(" 最低", " L:") + t(today.low)
     label(t(data.temp), pad - 2, 70 * unit, 46 * unit, left)
-    symbol(data.code, data.daylight, pad + 12 * unit, top - 53 * unit, 26 * unit)
+    symbol(data.iconCode, data.daylight, pad + 12 * unit, top - 53 * unit, 26 * unit)
     label(data.currentCondition(), pad, top - 30 * unit, 14 * unit, left)
     label(hilo, pad, top - 12 * unit, 12 * unit, left)
     if (data.projected || data.age() > 90)
@@ -360,7 +360,7 @@ fun Canvas.widget(
             11 * unit,
             center,
         )
-        symbol(a.code, a.day, x, (start + end) / 2, 21 * unit)
+        symbol(a.iconCode, a.day, x, (start + end) / 2, 21 * unit)
         label(t(a.temp), x, end - 3, 14 * unit, center)
     }
     val count = ((h - end - 10) / 24).toInt().coerceIn(0, 5)

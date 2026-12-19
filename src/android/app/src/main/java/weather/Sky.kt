@@ -60,11 +60,51 @@ fun Canvas.sky(code: Int, day: Boolean, w: Float, h: Float) {
         }
 }
 
+internal fun snowSymbol(code: Int) = code in 71..77 || code in 85..86
+
+internal enum class WinterIcon { Flake, HeavySnow, Mixed }
+
+internal fun winterIcon(code: Int): WinterIcon? =
+    when (code) {
+        71, 73, 85 -> WinterIcon.Flake
+        75, 86 -> WinterIcon.HeavySnow
+        66, 67, 77 -> WinterIcon.Mixed
+        else -> null
+    }
+
+private fun Canvas.snowCrystal(x: Float, y: Float, paint: Paint) {
+    save()
+    translate(x, y)
+    paint.strokeWidth = 1.16f
+    repeat(3) {
+        drawLine(0f, -2.4f, 0f, 2.4f, paint)
+        rotate(60f)
+    }
+    restore()
+}
+
+private fun Canvas.snowflake(paint: Paint) {
+    paint.color = Color.WHITE
+    paint.strokeWidth = 1.95f
+    repeat(6) {
+        drawLine(20f, 20f, 20f, 5.4f, paint)
+        drawLine(20f, 11.6f, 15.6f, 8.4f, paint)
+        drawLine(20f, 11.6f, 24.4f, 8.4f, paint)
+        rotate(60f, 20f, 20f)
+    }
+}
+
 fun Canvas.symbol(code: Int, day: Boolean, x: Float, y: Float, size: Float) {
     save()
     translate(x - size / 2, y - size / 2)
     scale(size / 40, size / 40)
     val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+    val winter = winterIcon(code)
+    if (winter == WinterIcon.Flake) {
+        snowflake(p)
+        restore()
+        return
+    }
     if (code <= 2) {
         save()
         if (code != 0) {
@@ -91,7 +131,7 @@ fun Canvas.symbol(code: Int, day: Boolean, x: Float, y: Float, size: Float) {
         restore()
     }
     if (code > 0) {
-        if (code >= 45) translate(0f, -6f)
+        if (code >= 45) translate(0f, if (winter == null) -6f else -9f)
         p.color = Color.WHITE
         drawCircle(10f, 25f, 7.5f, p)
         drawCircle(18f, 20f, 10.5f, p)
@@ -115,7 +155,23 @@ fun Canvas.symbol(code: Int, day: Boolean, x: Float, y: Float, size: Float) {
                     p,
                 )
             }
-            code in 71..77 || code in 85..86 -> repeat(3) { drawCircle(12f + 8 * it, 39f, 2.6f, p) }
+            winter == WinterIcon.HeavySnow -> {
+                repeat(6) { index ->
+                    val x = 13f + (index % 3) * 9f - (index / 3) * 3f
+                    val y = 36.5f + (index / 3) * 6.6f
+                    snowCrystal(x, y, p)
+                }
+            }
+            winter == WinterIcon.Mixed -> {
+                repeat(3) { index ->
+                    val x = 12f + 8f * index
+                    p.color = 0xff62d9ff.toInt()
+                    p.strokeWidth = 2.4f
+                    drawLine(x + 2f, 35.6f, x + 1f, 38f, p)
+                    p.color = Color.WHITE
+                    snowCrystal(x - 1f, 43f, p)
+                }
+            }
             code >= 51 -> {
                 p.color = 0xff62d9ff.toInt()
                 repeat(3) { drawLine(13f + 8 * it, 36f, 10f + 8 * it, 42f, p) }
