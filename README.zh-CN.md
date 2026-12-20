@@ -79,4 +79,4 @@ Android 9 及以上版本使用安装脚本时，会同时安装 APK 和对应�
 
 ## 许可证
 
-Simple Weather 源码采用 [MIT 许可证](LICENSE)。[第三方数据和素材](docs/credits.md)仍适用各自的使用条款。
+Simple Weather 源码采用 [MITNC-1.0 许可证](LICENSE)。[第三方数据和素材](docs/credits.md)仍适用各自的使用条款。

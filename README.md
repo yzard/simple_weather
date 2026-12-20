@@ -79,4 +79,4 @@ The next-hour chart extrapolates recent radar echoes where possible. Otherwise i
 
 ## License
 
-Simple Weather’s source code is available under the [MIT License](LICENSE). [Third-party data and artwork](docs/credits.md) remain subject to their respective terms.
+Simple Weather’s source code is available under the [MITNC-1.0 License](LICENSE). [Third-party data and artwork](docs/credits.md) remain subject to their respective terms.
