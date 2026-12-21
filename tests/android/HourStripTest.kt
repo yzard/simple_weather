@@ -5,6 +5,16 @@ import org.junit.Test
 
 class HourStripTest {
     @Test
+    fun selectorTracksRoundedCellWidthsIncludingFoldDensity() {
+        for (cellPixels in listOf(37, 74, 97, 111)) {
+            for (mode in ForecastMode.entries) {
+                assertEquals(mode.ordinal * cellPixels, modeOffset(mode.ordinal.toFloat(), cellPixels))
+            }
+        }
+        assertEquals(146, modeOffset(1.5f, 97))
+    }
+
+    @Test
     fun pinnedSelectorReusesOnlyTheSameSymbolAtTheSameDensity() {
         val original = SymbolKey(2, true, 53)
         assertEquals(59, original.side)

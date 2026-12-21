@@ -640,10 +640,14 @@ private object SymbolCache : android.util.LruCache<SymbolKey, ImageBitmap>(2 * 1
 }
 
 @Composable
+internal fun rememberSymbol(key: SymbolKey): ImageBitmap =
+    remember(key) { checkNotNull(SymbolCache.get(key)) }
+
+@Composable
 fun Symbol(code: Int, day: Boolean, width: Dp) {
     val pixels = with(LocalDensity.current) { width.roundToPx().coerceAtLeast(1) }
     val key = remember(code, day, pixels) { SymbolKey(code, day, pixels) }
-    val icon = remember(key) { checkNotNull(SymbolCache.get(key)) }
+    val icon = rememberSymbol(key)
     Canvas(Modifier.size(width)) { drawImage(icon, IntOffset(-key.padding, -key.padding)) }
 }
 

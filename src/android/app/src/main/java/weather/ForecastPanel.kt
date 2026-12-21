@@ -1,8 +1,10 @@
 package weather.sky
 
+import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -61,86 +64,127 @@ private fun speed(n: Int) = measure(Metric.Wind, n).substringBefore(' ')
 
 private fun speedUnit() = measure(Metric.Wind, 0).substringAfter(' ')
 
+private val modeWidth = 37.dp
+private val modeHeight = 26.dp
+
+internal fun modeOffset(position: Float, cellPixels: Int) = (position * cellPixels).roundToInt()
+
+// The selector uses a 20-unit canvas, independent of the hourly forecast symbols.
+private object ModePaths {
+    val sun = Path().apply {
+        moveTo(11.9f, 5.9f)
+        cubicTo(14.9f, 1.8f, 21.3f, 5.7f, 18.1f, 10.6f)
+        quadraticTo(16.7f, 7.9f, 13.6f, 7.4f)
+        close()
+    }
+
+    val drop = Path().apply {
+        moveTo(10f, 2.4f)
+        cubicTo(11.1f, 3.8f, 15.1f, 9.2f, 15.1f, 12.3f)
+        cubicTo(15.1f, 19.3f, 4.9f, 19.3f, 4.9f, 12.3f)
+        cubicTo(4.9f, 9.2f, 8.9f, 3.8f, 10f, 2.4f)
+        close()
+    }
+
+    val wind = Path().apply {
+        moveTo(2.7f, 7.4f)
+        cubicTo(5.3f, 6.3f, 8.1f, 7.9f, 10.2f, 7.1f)
+        cubicTo(13.2f, 5.4f, 9.8f, 1.7f, 8.1f, 4.7f)
+        moveTo(2.6f, 10.6f)
+        cubicTo(8.6f, 8.2f, 12.8f, 13.2f, 16.4f, 10.6f)
+        cubicTo(19.1f, 8.1f, 15.2f, 4.8f, 13.6f, 8.1f)
+        moveTo(2.7f, 13.6f)
+        cubicTo(4.6f, 12.5f, 8.8f, 12.3f, 10.6f, 13.9f)
+        cubicTo(12.6f, 16.2f, 9.1f, 17.9f, 8.2f, 15.5f)
+    }
+}
+
+@Composable
+private fun ModeSymbol(option: ForecastMode, selected: Boolean, snow: Boolean) {
+    val width = 20.dp
+    if (option == ForecastMode.Rain && snow) {
+        val pixels = with(LocalDensity.current) { width.roundToPx() }
+        val icon = rememberSymbol(SymbolKey(73, true, pixels))
+        Canvas(Modifier.size(width)) {
+            drawImage(icon, topLeft = Offset(center.x - icon.width / 2f, center.y - icon.height / 2f))
+        }
+        return
+    }
+    Canvas(Modifier.size(width)) {
+        scale(size.width / 20f, pivot = Offset.Zero) {
+            when (option) {
+                ForecastMode.Conditions -> {
+                    drawPath(ModePaths.sun, if (selected) Color(0xffffcc00) else Color.White)
+                    drawCircle(Color.White, 2.8f, Offset(3.8f, 12.3f))
+                    drawCircle(Color.White, 4.7f, Offset(7.8f, 10.4f))
+                    drawCircle(Color.White, 3.5f, Offset(12.2f, 11.6f))
+                    drawRect(Color.White, Offset(3.8f, 11.6f), Size(8.4f, 3.5f))
+                }
+                ForecastMode.Rain -> drawPath(ModePaths.drop, if (selected) Color(0xff00bce5) else Color.White)
+                ForecastMode.Wind ->
+                    drawPath(
+                        ModePaths.wind,
+                        Color.White.copy(.88f),
+                        style = Stroke(1.2f, cap = StrokeCap.Round),
+                    )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun ModeSwitch(mode: ForecastMode, snow: Boolean, change: (ForecastMode) -> Unit) {
-    val x by
-        animateDpAsState(
-            37.dp * mode.ordinal,
+    val position by
+        animateFloatAsState(
+            mode.ordinal.toFloat(),
             tween(235),
             label = localText("选项位置", "Option position"),
         )
+    val trailingPosition by
+        animateFloatAsState(mode.ordinal.toFloat(), tween(330), label = "Selector stretch")
+    val glass = remember { if (Build.VERSION.SDK_INT >= 33) createSelectorGlass() else null }
+    val stretch by remember { derivedStateOf { abs(position - trailingPosition).coerceAtMost(.5f) } }
     Box(
-        Modifier.clip(RoundedCornerShape(22.dp)).background(Color.White.copy(.055f)).padding(2.dp)
+        Modifier.clip(RoundedCornerShape(22.dp))
+            .graphicsLayer {
+                renderEffect =
+                    if (stretch < .001f) null
+                    else glass?.render(
+                        2.dp.roundToPx() + (position + .5f) * modeWidth.roundToPx(),
+                        size.height / 2f,
+                        modeHeight.roundToPx() / 2f,
+                        stretch,
+                    )
+            }
+            .background(Color.White.copy(.055f))
+            .padding(2.dp)
     ) {
         Box(
-            Modifier.offset(x = x)
-                .size(35.dp, 26.dp)
+            Modifier.offset { IntOffset(modeOffset(position, modeWidth.roundToPx()), 0) }
+                .size(modeWidth, modeHeight)
+                .padding(horizontal = 1.dp)
+                .graphicsLayer {
+                    scaleX = 1f + stretch
+                    scaleY = 1f + stretch * .38f
+                    alpha = 1f - stretch * .85f
+                }
                 .background(Color.White.copy(.24f), RoundedCornerShape(18.dp))
         )
         Row {
             ForecastMode.entries.forEach { option ->
                 Box(
-                    Modifier.size(37.dp, 26.dp)
+                    Modifier.size(modeWidth, modeHeight)
                         .semantics {
                             contentDescription = option.title
                             selected = option == mode
                         }
-                        .clickable { change(option) },
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { change(option) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    when (option) {
-                        ForecastMode.Conditions -> Symbol(if (mode == option) 2 else 3, true, 20.dp)
-                        ForecastMode.Rain ->
-                            if (snow) Symbol(73, true, 20.dp)
-                            else Canvas(Modifier.size(16.dp)) {
-                                val path =
-                                    Path().apply {
-                                        moveTo(center.x, 0f)
-                                        cubicTo(
-                                            size.width * .68f,
-                                            size.height * .32f,
-                                            size.width * .82f,
-                                            size.height * .50f,
-                                            size.width * .82f,
-                                            size.height * .67f,
-                                        )
-                                        cubicTo(
-                                            size.width * .82f,
-                                            size.height * 1.1f,
-                                            size.width * .18f,
-                                            size.height * 1.1f,
-                                            size.width * .18f,
-                                            size.height * .67f,
-                                        )
-                                        quadraticTo(size.width * .18f, center.y, center.x, 0f)
-                                    }
-                                drawPath(path, if (option == mode) cyan else Color.White)
-                            }
-                        ForecastMode.Wind ->
-                            Canvas(Modifier.size(17.dp)) {
-                                for (i in 0..2) {
-                                    val y = size.height * (.25f + .25f * i)
-                                    val right = size.width * listOf(.55f, .83f, .65f)[i]
-                                    val turn = if (i == 2) 1f else -1f
-                                    drawPath(
-                                        Path().apply {
-                                            moveTo(if (i == 1) 0f else size.width * .16f, y)
-                                            lineTo(right, y)
-                                            relativeCubicTo(
-                                                4.dp.toPx(),
-                                                0f,
-                                                2.dp.toPx(),
-                                                turn * 5.dp.toPx(),
-                                                -1.dp.toPx(),
-                                                turn * 3.dp.toPx(),
-                                            )
-                                        },
-                                        Color.White,
-                                        style = Stroke(1.3.dp.toPx(), cap = StrokeCap.Round),
-                                    )
-                                }
-                            }
-                    }
+                    ModeSymbol(option, option == mode, snow)
                 }
             }
         }
