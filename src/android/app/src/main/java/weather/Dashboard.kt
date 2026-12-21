@@ -648,7 +648,9 @@ fun Symbol(code: Int, day: Boolean, width: Dp) {
     val pixels = with(LocalDensity.current) { width.roundToPx().coerceAtLeast(1) }
     val key = remember(code, day, pixels) { SymbolKey(code, day, pixels) }
     val icon = rememberSymbol(key)
-    Canvas(Modifier.size(width)) { drawImage(icon, IntOffset(-key.padding, -key.padding)) }
+    Canvas(Modifier.size(width)) {
+        drawImage(icon, topLeft = Offset(-key.padding.toFloat(), -key.padding.toFloat()))
+    }
 }
 
 internal class HourStripLayout(widthPx: Int, targetPx: Float, hours: Int) {

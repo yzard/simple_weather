@@ -37,6 +37,10 @@ internal fun CitySky(city: City, forecast: Forecast, modifier: Modifier) {
     val seed = city.key.hashCode()
     val scene = weatherScene(city, forecast)
     val day = forecast.daylight
+    if (scene == SkyScene.Dusk && day) {
+        Canvas(modifier) { drawRect(sunsetSky) }
+        return
+    }
     val texture = cityTexture(scene, day)
     val sky = ImageBitmap.imageResource(texture)
     var visible by remember { mutableStateOf(false) }

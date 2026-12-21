@@ -94,6 +94,16 @@ private fun Canvas.snowflake(paint: Paint) {
     }
 }
 
+private fun Canvas.drawSparkle(x: Float, y: Float, radius: Float, paint: Paint) {
+    val star = Path()
+    star.moveTo(x, y - radius)
+    star.quadTo(x, y, x + radius, y)
+    star.quadTo(x, y, x, y + radius)
+    star.quadTo(x, y, x - radius, y)
+    star.quadTo(x, y, x, y - radius)
+    drawPath(star, paint)
+}
+
 fun Canvas.symbol(code: Int, day: Boolean, x: Float, y: Float, size: Float) {
     save()
     translate(x - size / 2, y - size / 2)
@@ -121,12 +131,16 @@ fun Canvas.symbol(code: Int, day: Boolean, x: Float, y: Float, size: Float) {
             }
         } else {
             p.color = Color.WHITE
-            val moon = Path().apply { addCircle(20f, 20f, 16f, Path.Direction.CW) }
+            val moon = Path().apply { addCircle(17.5f, 22.5f, 14f, Path.Direction.CW) }
             moon.op(
-                Path().apply { addCircle(27f, 13f, 14f, Path.Direction.CW) },
+                Path().apply { addCircle(25f, 15f, 12.7f, Path.Direction.CW) },
                 Path.Op.DIFFERENCE,
             )
             drawPath(moon, p)
+            if (code == 0) {
+                drawSparkle(23f, 7.5f, 4.3f, p)
+                drawSparkle(33f, 14f, 5.4f, p)
+            }
         }
         restore()
     }

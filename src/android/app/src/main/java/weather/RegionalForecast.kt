@@ -18,6 +18,7 @@ internal fun Forecast.panelColor() =
         !daylight && code <= 1 -> Color(0x9a272947)
         !daylight -> Color(0x942b313d)
         snowSymbol(code) -> Color(0x89506f91)
+        code <= 1 && scene() == SkyScene.Dusk -> Color(0x33273566)
         code <= 1 -> Color(0x52274e87)
         code == 2 -> Color(0x5a355d74)
         else -> Color(0x6633455a)

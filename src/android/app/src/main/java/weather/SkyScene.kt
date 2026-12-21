@@ -125,7 +125,8 @@ internal fun Forecast.scene(): SkyScene {
                 wind >= 38 -> SkyScene.Windy
                 abs(Duration.between(today.rise, displayTime).toMinutes()) <= 25 &&
                     today.rise != today.set -> SkyScene.Dawn
-                abs(Duration.between(today.set, displayTime).toMinutes()) <= 25 &&
+                (code <= 1 || !daylight) &&
+                    abs(Duration.between(today.set, displayTime).toMinutes()) <= 25 &&
                     today.rise != today.set -> SkyScene.Dusk
                 wind >= 21 && daylight -> SkyScene.Breezy
                 temp >= 38 -> SkyScene.Hot

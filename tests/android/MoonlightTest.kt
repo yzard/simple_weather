@@ -29,7 +29,7 @@ class MoonlightTest {
 
     @Test
     fun softShadowPreservesTextureAndPhase() {
-        fun light(lit: Double) = LunarLight(MoonView(Moon(2, lit, true), 0.0, 0.0))
+        fun light(lit: Double) = LunarLight(MoonView(Moon(2, lit, true), 0.0, 0.0, 45.0))
         fun alpha(x: Float) = light(.5).shade(x, 0f, .99f, .45f, 0f) ushr 24
         assertTrue(alpha(-.2f) < alpha(0f))
         assertTrue(alpha(0f) < alpha(.2f))

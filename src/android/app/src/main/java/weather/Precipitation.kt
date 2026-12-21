@@ -30,6 +30,43 @@ internal fun daylightSnow(scene: SkyScene, day: Boolean) =
 
 internal val snowSkyTint = listOf(Color(0x99d1e4ff), Color(0x52afcef1), Color(0x7149698d), Color(0x99517aa3))
 
+internal val sunsetSky =
+    Brush.verticalGradient(
+        0f to Color(0xff234174),
+        .29f to Color(0xff506493),
+        .52f to Color(0xff737fad),
+        .73f to Color(0xffa298a7),
+        1f to Color(0xffe2b89c),
+    )
+
+@Composable
+private fun SunsetBackdrop(moon: MoonView?) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(sunsetSky)) {
+        if (moon == null || moon.altitude <= 0.0 || moon.moon.lit < .02) return@BoxWithConstraints
+        // Keep the disc in the left header pane when the forecast is split.
+        val pane = if (maxWidth >= 620.dp) maxWidth * .47f else maxWidth
+        val diameter = pane.coerceAtMost(440.dp) * .116f
+        val x = pane * .193f
+        val y = maxHeight * .139f
+        Canvas(Modifier.fillMaxSize()) {
+            val center = Offset(x.toPx(), y.toPx())
+            val radius = diameter.toPx() * .86f
+            drawCircle(
+                Brush.radialGradient(
+                    listOf(Color(0x66dfe3ff), Color(0x33ccd3ff), Color.Transparent),
+                    center,
+                    radius,
+                ),
+                radius,
+                center,
+            )
+        }
+        Box(Modifier.offset(x - diameter / 2, y - diameter / 2).graphicsLayer { alpha = .62f }) {
+            LunarDisc(moon, diameter)
+        }
+    }
+}
+
 @Composable
 internal fun SkyBackdrop(
     scene: SkyScene,
@@ -37,6 +74,10 @@ internal fun SkyBackdrop(
     enabled: Boolean,
     moon: MoonView?,
 ) {
+    if (scene == SkyScene.Dusk && day) {
+        SunsetBackdrop(moon)
+        return
+    }
     val code = scene.code
     val clip = scene.resource(day)
     var active by remember { mutableStateOf(false) }

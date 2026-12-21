@@ -46,7 +46,8 @@ internal fun forecastSlots(data: Forecast): List<ForecastSlot> = buildList {
             .flatMap { listOf(it.rise to true, it.set to false) }
             .sortedBy { it.first }
     data.upcoming.forEachIndexed { i, h ->
-        add(ForecastSlot(h, null, false))
+        val hour = if (i == 0 && h.day != data.daylight) h.copy(day = data.daylight) else h
+        add(ForecastSlot(hour, null, false))
         val end = h.time.plusHours(1)
         val start = if (i == 0) data.displayTime else h.time
         events
@@ -273,39 +274,35 @@ internal fun ForecastPanel(
 }
 
 @Composable
+private fun SolarEventIcon(sunrise: Boolean) {
+    Canvas(Modifier.size(24.dp)) {
+        scale(size.width / 24f, pivot = Offset.Zero) {
+            val gold = Color(0xffffd143)
+            val origin = Offset(12f, 18.5f)
+            drawArc(gold, 180f, 180f, true, Offset(7f, 13.5f), Size(10f, 10f))
+            for (degrees in listOf(0, 30, 60, 120, 150, 180)) {
+                val radians = degrees * PI / 180
+                val ray = Offset(cos(radians).toFloat(), -sin(radians).toFloat())
+                drawLine(gold, origin + ray * 7f, origin + ray * 10f, 1.15f, StrokeCap.Round)
+            }
+            drawLine(Color.White, Offset(1f, 20.5f), Offset(23f, 20.5f), 1.45f, StrokeCap.Round)
+            val tip = Offset(12f, if (sunrise) 2.5f else 9f)
+            val direction = if (sunrise) 1f else -1f
+            drawLine(Color.White, tip, tip + Offset(0f, direction * 6.5f), 1.4f, StrokeCap.Round)
+            for (dx in listOf(-3f, 3f)) {
+                drawLine(Color.White, tip, tip + Offset(dx, direction * 3f), 1.4f, StrokeCap.Round)
+            }
+        }
+    }
+}
+
+@Composable
 private fun HourReading(slot: ForecastSlot, mode: ForecastMode, next: Hour?, f: Boolean) {
     val h = slot.hour
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             when {
-                slot.solar != null ->
-                    Canvas(Modifier.size(24.dp)) {
-                        drawArc(
-                            Color(0xffffcf38),
-                            180f,
-                            180f,
-                            true,
-                            Offset(size.width * .25f, size.height * .38f),
-                            Size(size.width * .5f, size.height * .5f),
-                        )
-                        for (i in 0..4) {
-                            val a = (i * PI / 4).toFloat()
-                            val dir = Offset(cos(a), -sin(a))
-                            val origin = Offset(center.x, size.height * .63f)
-                            drawLine(
-                                Color.Yellow,
-                                origin + dir * size.width * .31f,
-                                origin + dir * size.width * .44f,
-                                1.3.dp.toPx(),
-                            )
-                        }
-                        for (y in listOf(.67f, .8f)) drawLine(
-                            Color.White,
-                            Offset(0f, size.height * y),
-                            Offset(size.width, size.height * y),
-                            1.4.dp.toPx(),
-                        )
-                    }
+                slot.solar != null -> SolarEventIcon(slot.sunrise)
                 mode == ForecastMode.Conditions ->
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,

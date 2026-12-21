@@ -15,13 +15,18 @@ import org.shredzone.commons.suncalc.MoonIllumination
 import org.shredzone.commons.suncalc.MoonPosition
 
 // Angles are clockwise on screen, measured from the right edge of the disc.
-internal data class MoonView(val moon: Moon, val lightAngle: Double, val rotation: Double)
+internal data class MoonView(
+    val moon: Moon,
+    val lightAngle: Double,
+    val rotation: Double,
+    val altitude: Double,
+)
 
 internal fun moonView(time: ZonedDateTime, place: City): MoonView {
     val light = MoonIllumination.compute().on(time).execute()
-    val rotation =
-        MoonPosition.compute().on(time).at(place.lat, place.lon).execute().parallacticAngle
-    return MoonView(moonAt(time), rotation - light.angle - 90.0, rotation)
+    val position = MoonPosition.compute().on(time).at(place.lat, place.lon).execute()
+    val rotation = position.parallacticAngle
+    return MoonView(moonAt(time), rotation - light.angle - 90.0, rotation, position.altitude)
 }
 
 internal class LunarLight(view: MoonView) {

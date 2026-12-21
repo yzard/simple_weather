@@ -18,7 +18,7 @@ For optional install-time compilation with ADB, download the optional `weather-p
 | :---: | :---: |
 | <img src="docs/images/en-phone.png" width="260" alt="Shanghai forecast, hourly conditions and daily temperature ranges"> | <img src="docs/images/en-fold.png" width="520" alt="Shanghai in two panes with current conditions and an independent forecast column"> |
 
-Captured in the Android 15 emulator with Shanghai selected. The wide screenshot simulates the available space on an unfolded phone. Tap either image to see the original resolution.
+Both screenshots show a simulated Shanghai forecast 13 minutes before sunset in the Android 15 emulator. The hourly row marks sunset with a downward arrow and clear nights with a crescent and stars. The wide screenshot simulates the available space on an unfolded phone. Tap either image to see the original resolution.
 
 ## Home screen widgets
 
@@ -26,7 +26,7 @@ Captured in the Android 15 emulator with Shanghai selected. The wide screenshot 
 | :---: | :---: |
 | <img src="docs/images/en-widgets.png" width="320" alt="Shanghai widgets showing current conditions, hourly weather and the five-day forecast"> | <img src="docs/images/en-rain.png" width="320" alt="Simulated precipitation timing and minute bars in all three widget sizes"> |
 
-Captured in **Locations → ⋯ → About → Previews & Tests** with Shanghai selected. The precipitation preview uses simulated data.
+Captured in **Locations → ⋯ → About → Previews & Tests** using the same simulated Shanghai forecast. The precipitation preview uses sample minute-by-minute rates.
 
 ## Explore the forecast
 

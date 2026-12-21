@@ -40,6 +40,24 @@ class DaylightRefreshTest {
     }
 
     @Test
+    fun clearSunsetUsesCurrentDaylightAndKeepsTheNextNightHour() {
+        val raw = JSONObject(cached)
+        raw.getJSONObject("current").put("time", "2026-12-16T16:40")
+            .put("weather_code", 0).put("wind_speed_10m", 5)
+        val hourly = raw.getJSONObject("hourly")
+        hourly.getJSONArray("is_day").put(16, 1).put(17, 0)
+        val before = Forecast(raw.toString(), Instant.parse("2026-12-16T08:40:00Z"), shanghai)
+        assertEquals(SkyScene.Dusk, before.scene())
+        val slots = forecastSlots(before)
+        assertTrue(slots.first().hour.day)
+        assertEquals(before.days.first().set, slots[1].solar)
+        assertFalse(slots[1].sunrise)
+        assertFalse(slots[2].hour.day)
+        val after = Forecast(raw.toString(), Instant.parse("2026-12-16T08:54:00Z"), shanghai)
+        assertFalse(forecastSlots(after).first().hour.day)
+    }
+
+    @Test
     fun eveningOverridesStillFreshDaytimeFlag() {
         val raw = JSONObject(cached)
         raw.getJSONObject("current").put("time", "2026-12-16T16:45").put("is_day", 1)
