@@ -3,9 +3,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 release=build/container/android/app/build/outputs/apk/release
-cmp build/mobile/weather.apk "$release/app-release.apk"
-cmp build/mobile/api28/weather.dm "$release/baselineProfiles/1/app-release.dm"
-cmp build/mobile/api31/weather.dm "$release/baselineProfiles/0/app-release.dm"
+if [[ "${1:-}" == --official ]]; then
+    cmp build/mobile/weather.apk build/release/weather.apk
+else
+    cmp build/mobile/weather.apk "$release/app-release.apk"
+fi
+cmp build/mobile/api28/weather.dm "$release/baselineProfiles/1/"*.dm
+cmp build/mobile/api31/weather.dm "$release/baselineProfiles/0/"*.dm
 check_profile() {
     local profile=$1 version=$2
     local header

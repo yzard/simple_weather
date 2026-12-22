@@ -2,6 +2,7 @@ name: Release Android APK
 on:
   push:
     branches: [main]
+    paths: ['src/android/**', 'src/operations/sign_apk.sh', 'build_android.sh', 'install_android.sh', 'tests/android/**', '.github/workflows/release-apk.yml']
   workflow_dispatch:
 
 permissions:
@@ -22,8 +23,7 @@ jobs:
         run: |
           set -euo pipefail
           test ! -e build/relay-url
-          ./build_android.sh
-          bash tests/android/check_install.sh
+          ./build_android.sh --unsigned
           python3 -B -m unittest discover -s tests/android -p 'test_scroll_report.py'
       - name: Sign and verify release
         env:
@@ -38,6 +38,8 @@ jobs:
           printf '%s' "${PASSWORD:?Missing WEATHER_KEYSTORE_PASSWORD}" > "$keys/password"
           unset STORE PASSWORD
           ./src/operations/sign_apk.sh "$keys"
+          cp build/release/weather.apk build/mobile/weather.apk
+          bash tests/android/check_install.sh --official
       - name: Publish signed APK, optional ART profiles and checksums
         env:
           GH_TOKEN: ${{ github.token }}

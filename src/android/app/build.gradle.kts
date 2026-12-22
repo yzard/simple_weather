@@ -13,8 +13,8 @@ android {
         applicationId = "weather.sky"
         minSdk = 26
         targetSdk = 35
-        versionCode = 37
-        versionName = "1.12.3"
+        versionCode = 38
+        versionName = "1.12.4"
     }
     buildFeatures {
         compose = true
@@ -23,7 +23,11 @@ android {
     buildTypes.getByName("release") {
         isMinifyEnabled = true
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "release.pro")
-        signingConfig = signingConfigs.getByName("debug")
+        isDebuggable = false
+        // Actions signs the unsigned output once with the existing release certificate.
+        if (!providers.gradleProperty("unsignedForRelease").isPresent) {
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
     testOptions.unitTests.all { it.systemProperty("user.language", "zh") }
     testBuildType = "release"

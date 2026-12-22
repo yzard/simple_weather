@@ -54,7 +54,7 @@ docker pull ghcr.io/yzard/simple_weather:latest
 
 ## 从源码构建
 
-每次推送到 `main` 都会触发 [APK 发布工作流](.github/workflows/release-apk.yml)。测试、Lint 和签名校验通过后，工作流会在 GitHub Releases 发布 `weather.apk` 和 `weather.apk.sha256`。以下步骤仅供自行构建时使用。
+向 `main` 推送 Android 相关改动或在该分支手动运行时会触发 [APK 发布工作流](.github/workflows/release-apk.yml)。测试、Lint 和签名校验通过后，工作流会在 GitHub Releases 发布 `weather.apk` 和 `weather.apk.sha256`。以下步骤仅供自行构建时使用。
 
 准备支持 Linux amd64 的 Docker 和 Android 平台工具。在仓库根目录执行以下命令，将 YOUR_DEVICE_SERIAL 换成设备序列号。首次构建会下载 Android SDK 镜像和 Gradle 依赖。仓库内含 25 段 HEVC 天空视频。
 

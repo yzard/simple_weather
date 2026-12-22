@@ -54,7 +54,7 @@ Follow the [deployment and pairing guide](docs/relay.md) to configure HTTPS, aut
 
 ## Build from source
 
-Each push to `main` triggers the [APK release workflow](.github/workflows/release-apk.yml). After tests, lint and signature checks pass, it publishes `weather.apk` and `weather.apk.sha256` to GitHub Releases. The following steps are for local builds only.
+Android changes on `main` or manual dispatch on that branch trigger the [APK release workflow](.github/workflows/release-apk.yml). After tests, lint and signature checks pass, it publishes `weather.apk` and `weather.apk.sha256` to GitHub Releases. The following steps are for local builds only.
 
 Install Docker with Linux amd64 support and the Android platform tools. Run from the checkout root. The first build downloads the SDK image and Gradle dependencies. The repository includes 25 local HEVC sky clips.
 
