@@ -9,14 +9,12 @@ permissions:
   contents: read
 
 jobs:
-  release:
+  build:
     if: github.ref == 'refs/heads/main' && !github.event.deleted
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    permissions:
-      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Test, lint and build standalone APK
@@ -25,6 +23,37 @@ jobs:
           test ! -e build/relay-url
           ./build_android.sh --unsigned
           python3 -B -m unittest discover -s tests/android -p 'test_scroll_report.py'
+          mkdir -p build/release
+          cp build/mobile/weather-unsigned.apk build/release/weather.apk
+          cp build/release/weather.apk build/mobile/weather.apk
+          bash tests/android/check_install.sh --official
+          (cd build/mobile && zip -q weather-profiles.zip api28/weather.dm api31/weather.dm)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-android
+          path: |
+            build/mobile/weather-unsigned.apk
+            build/mobile/weather-profiles.zip
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: android-release
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/operations/sign_apk.sh
+            /src/android/app/build.gradle.kts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-android
+          path: build/mobile
       - name: Sign and verify release
         env:
           STORE: ${{ secrets.WEATHER_KEYSTORE_BASE64 }}
@@ -38,16 +67,36 @@ jobs:
           printf '%s' "${PASSWORD:?Missing WEATHER_KEYSTORE_PASSWORD}" > "$keys/password"
           unset STORE PASSWORD
           ./src/operations/sign_apk.sh "$keys"
-          cp build/release/weather.apk build/mobile/weather.apk
-          bash tests/android/check_install.sh --official
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-android
+          path: |
+            build/release/weather.apk
+            build/release/weather.apk.sha256
+            build/mobile/weather-profiles.zip
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  publish:
+    needs: sign
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-android
+          path: build
       - name: Publish signed APK, optional ART profiles and checksums
         env:
+          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         working-directory: build/release
         run: |
           set -euo pipefail
           shasum -a 256 -c weather.apk.sha256
-          (cd ../mobile && zip -q ../release/weather-profiles.zip api28/weather.dm api31/weather.dm)
+          mv ../mobile/weather-profiles.zip .
           shasum -a 256 weather-profiles.zip >weather-profiles.zip.sha256
           latest=false
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]; then
