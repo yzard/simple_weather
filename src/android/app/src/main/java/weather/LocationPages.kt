@@ -29,7 +29,12 @@ fun moved(from: City?, to: City, precise: Boolean): Boolean {
     return 12742000 * asin(sqrt(a.coerceIn(0.0, 1.0))) >= (if (precise) 100 else 2000)
 }
 
-fun Context.saveLocation(pages: List<City>, previous: City?, next: City) {
+internal fun Context.saveLocation(
+    pages: List<City>,
+    previous: City?,
+    next: City,
+    district: District?,
+) {
     val prefs = store()
     val edit = prefs.edit().putString("cities", pages.joinToString("\n"))
     if (previous != null && previous.key != next.key) {
@@ -63,15 +68,19 @@ fun Context.saveLocation(pages: List<City>, previous: City?, next: City) {
             }
         }
     }
-    edit.apply()
+    synchronized(prefs) {
+        if (district != null)
+            edit.putDistrict(prefs, next, district, pages.any { !it.local && it.key == next.key })
+        edit.apply()
+    }
     if (previous != null && (rainOn(next) || subscribed(next))) updateWatch()
 }
 
 @Composable
-fun rememberLocationRequest(
+internal fun rememberLocationRequest(
     current: City?,
     enabled: Boolean,
-    receive: (City) -> Unit,
+    receive: (City, District?) -> Unit,
     setEnabled: (Boolean) -> Unit,
     message: (String) -> Unit,
 ): () -> Unit {
@@ -112,7 +121,7 @@ fun rememberLocationRequest(
                 val access = context.locationAccess()
                 if (!enabled || access == LocationAccess.None) return@launch
                 val stored = context.saved().firstOrNull { it.local }
-                if (stored != null && stored != place) accept(stored)
+                if (stored != null && stored != place) accept(stored, null)
                 report(localText("正在定位…", "Locating…"))
                 val city = context.oneFix(access)
                 if (city == null) {
@@ -131,7 +140,12 @@ fun rememberLocationRequest(
                     prefs.getBoolean("location_precise", false) != precise ||
                         moved(stored, city, precise)
                 ) {
-                    accept(city)
+                    // Keep the old page visible until the new address can select its cache.
+                    val district = withContext(Dispatchers.IO) {
+                        if (stored != null && stored != city) context.resolveDistrict(stored)
+                        context.lookupDistrict(city)
+                    }
+                    accept(city, district)
                     prefs.edit().putBoolean("location_precise", precise).apply()
                 }
             }
@@ -140,40 +154,50 @@ fun rememberLocationRequest(
     return request
 }
 
-fun Context.resolveDistrict(city: City): String? {
-    if (!city.local) return city.displayName
-    val cached = widgetTitle(city)
-    if (cached != localText("定位中…", "Locating…")) return cached
+private fun Context.lookupDistrict(city: City): District? {
     if (!Geocoder.isPresent()) return null
-    val name =
-        try {
-            reserveRequest(Provider.Geocoder, 1, false)
-            val address = Geocoder(this).getFromLocation(city.lat, city.lon, 1)?.firstOrNull()
-            address?.countryCode?.let {
-                store().edit().putString("country:" + city.key, it).apply()
-            }
-            listOf(
-                    address?.subLocality,
-                    address?.locality,
-                    address?.subAdminArea,
-                    address?.adminArea,
-                )
-                .firstOrNull { !it.isNullOrBlank() }
-        } catch (_: IOException) {
-            null
-        } catch (_: IllegalArgumentException) {
-            null
+    return try {
+        reserveRequest(Provider.Geocoder, 1, false)
+        val address = Geocoder(this).getFromLocation(city.lat, city.lon, 1)?.firstOrNull() ?: return null
+        address.countryCode?.let {
+            store().edit().putString("country:" + city.key, it).apply()
         }
-    if (name != null && city in saved()) {
-        store()
-            .edit()
-            .putString("district.key", city.key)
-            .putString("district.name", name)
-            .putString("district.locale", weatherLanguage)
-            .apply()
-        return name
+        val name =
+            listOf(
+                address.subLocality,
+                address.locality,
+                address.subAdminArea,
+                address.adminArea,
+            )
+            .firstOrNull { !it.isNullOrBlank() } ?: return null
+        District(
+            name,
+            districtKey(address.countryCode, address.adminArea, address.locality, address.subLocality),
+        )
+    } catch (_: IOException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
     }
-    return null
+}
+
+// The header, city list and migration can request the same address together.
+@Synchronized
+private fun Context.resolveDistrict(city: City): String? {
+    val prefs = store()
+    if (prefs.getString("district.key", null) == city.key &&
+        prefs.getString("district.locale", null) == weatherLanguage &&
+        prefs.contains(DISTRICT_AREA)
+    ) return prefs.getString("district.name", null)
+    val district = lookupDistrict(city) ?: return null
+    synchronized(prefs) {
+        val pages = saved()
+        if (city !in pages) return null
+        val edit = prefs.edit()
+        edit.putDistrict(prefs, city, district, pages.any { !it.local && it.key == city.key })
+        edit.apply()
+    }
+    return district.name
 }
 
 @Composable

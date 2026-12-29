@@ -138,7 +138,10 @@ fun Weather(hinge: FoldingFeature?) {
     DisposableEffect(prefs) {
         val listener =
             SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-                if (key != null && cities.any { it.key == key || "bulletin:" + it.key == key })
+                if (key?.startsWith(LOCAL_FORECAST) == true ||
+                    key?.startsWith(CITY_FORECAST) == true ||
+                    (key != null && cities.any { it.key == key || "bulletin:" + it.key == key })
+                )
                     reload++
             }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -203,11 +206,11 @@ fun Weather(hinge: FoldingFeature?) {
         rememberLocationRequest(
             cities.firstOrNull { it.local },
             follow,
-            { city ->
+            { city, district ->
                 val previous = cities.firstOrNull { it.local }
                 val keep = cities.getOrNull(pager.currentPage)
                 val next = orderedPages(cities + city)
-                context.saveLocation(next, previous, city)
+                context.saveLocation(next, previous, city, district)
                 cities = next
                 if (previous != null && next.none { it.key == previous.key })
                     forecasts.remove(previous.key)

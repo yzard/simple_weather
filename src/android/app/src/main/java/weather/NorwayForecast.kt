@@ -14,7 +14,7 @@ internal fun Context.norwayForecast(city: City, previous: Forecast?): Forecast {
     val prefs = store()
     val key = "met.expires:" + city.key
     if (previous?.norway == true && prefs.getLong(key, 0) > System.currentTimeMillis())
-        return prefs.getString(city.key, null)?.let { Forecast(it) } ?: previous
+        return previous
     val point = String.format(Locale.US, "lat=%.3f&lon=%.3f", city.lat, city.lon)
     val connection =
         URL("https://api.met.no/weatherapi/locationforecast/2.0/compact?$point").openConnection()

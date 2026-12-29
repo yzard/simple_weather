@@ -273,8 +273,7 @@ suspend fun Context.search(query: String) =
             list.getJSONObject(i).run {
                 val city = City(getString("name"), getDouble("latitude"), getDouble("longitude"))
                 val country = optString("country_code")
-                if (country.length == 2)
-                    store().edit().putString("country:" + city.key, country).apply()
+                rememberRegion(city, country, optString("admin1"), city.name)
                 val zone = optString("timezone")
                 if (zone in ZoneId.getAvailableZoneIds())
                     store().edit().putString("zone:" + city.key, zone).apply()
@@ -286,17 +285,21 @@ suspend fun Context.search(query: String) =
         }
     }
 
-fun Context.cache(place: City) =
-    store().getString(place.key, null)?.let {
-        runCatching { Forecast(it, Instant.now(), place) }.getOrNull()
-    }
+private fun ForecastSnapshot.parse(place: City) =
+    runCatching { Forecast(raw, Instant.now(), place) }.getOrNull()
+
+fun Context.cache(place: City) = snapshot(place)?.parse(place)
 
 private val requests = ForecastRequests()
 
 internal fun Context.demandForecast(place: City): ForecastResult {
-    val cached = cache(place) ?: return readForecast(place, ForecastTrigger.Open)
+    resolveFixedRegion(place)
+    val snapshot = snapshot(place)
+    val cached = snapshot?.parse(place) ?: return readForecast(place, ForecastTrigger.Open)
     val last = store().getLong("forecast.last:" + place.key, 0)
-    if (cached.age() < 60 || System.currentTimeMillis() - last < HOUR_MS)
+    if ((snapshot.point == place.key && cached.age() < 60) ||
+        System.currentTimeMillis() - last < HOUR_MS
+    )
         return ForecastResult(cached, false)
     return readForecast(place, ForecastTrigger.Scheduled)
 }
@@ -343,7 +346,7 @@ internal fun Context.readForecast(place: City, trigger: ForecastTrigger): Foreca
             }
             val raw = root.toString()
             val parsed = Forecast(raw, now, place)
-            store().edit().putString(place.key, raw).apply()
+            saveForecast(place, raw)
             android.util.Log.i(
                 "WeatherRefresh",
                 "Received forecast: official=${root.has("official")}, supplement=${if(source.norway) "MET Norway" else "Open-Meteo"}",

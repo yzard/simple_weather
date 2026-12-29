@@ -33,7 +33,9 @@ fun address(context: Context, q: String): List<Pair<City, String>> {
         .orEmpty()
         .filter { it.hasLatitude() && it.hasLongitude() }
         .map {
-            City(it.featureName ?: q, it.latitude, it.longitude) to it.getAddressLine(0).orEmpty()
+            val city = City(it.featureName ?: q, it.latitude, it.longitude)
+            context.rememberRegion(city, it.countryCode, it.adminArea, it.locality)
+            city to it.getAddressLine(0).orEmpty()
         }
 }
 

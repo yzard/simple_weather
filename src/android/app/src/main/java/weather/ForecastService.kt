@@ -43,6 +43,9 @@ internal fun Context.reserveForecast(
     trigger: ForecastTrigger,
     cached: Boolean,
 ): Boolean {
+    // A cache migration can wake the outgoing page before Compose disposes it.
+    // Never spend another request on a fix that has already been replaced.
+    if (city.local && city !in saved()) return false
     val prefs = store()
     val now = System.currentTimeMillis()
     val history = recentAttempts(prefs.getString("forecast.attempts", "").orEmpty(), now)
