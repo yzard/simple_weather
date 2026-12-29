@@ -26,7 +26,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 @Composable
 fun Dashboard(
@@ -52,24 +51,7 @@ fun Dashboard(
             { primary.isScrollInProgress || secondary.isScrollInProgress }
         }
     val context = androidx.compose.ui.platform.LocalContext.current
-    var air by remember(place) { mutableStateOf<Pair<Int, Double>?>(null) }
-    LaunchedEffect(place, data) {
-        val result =
-            withContext(Dispatchers.IO) {
-                runCatching {
-                        val saved =
-                            context.store().getString("air:" + place.key, null)
-                                ?: return@runCatching null
-                        if (data.norway || data.age() > 120) return@runCatching null
-                        val result = JSONObject(saved)
-                        (if (data.chinaAir()) chinaIndex(result, -1) ?: return@runCatching null
-                        else result.getInt("us_aqi")) to result.getDouble("pm2_5")
-                    }
-                    .getOrNull()
-            }
-        awaitForecastIdle(scrolling)
-        air = result
-    }
+    val air = data.air
     var report by remember(place) { mutableStateOf<Bulletin?>(null) }
     var loadingAlerts by remember(place) { mutableStateOf(true) }
     val alertScope = rememberCoroutineScope()
@@ -108,79 +90,80 @@ fun Dashboard(
     fun t(n: Int) = temperature(n, f)
     var mode by remember(place) { mutableStateOf(ForecastMode.Conditions) }
     val airCard: @Composable () -> Unit = {
-        air?.takeIf { it.first > 0 }
-            ?.let { (aqi, particles) ->
-                val cn = data.chinaAir()
-                val level =
-                    if (cn) chinaLevels[airLevel(aqi)]
-                    else
-                        listOf(
-                            localText("优", "Excellent"),
-                            localText("良", "Good"),
-                            localText("敏感人群不健康", "Unhealthy for sensitive groups"),
-                            localText("不健康", "Unhealthy"),
-                            localText("非常不健康", "Very unhealthy"),
-                            localText("危险", "Hazardous"),
-                        )[airLevel(aqi)]
-                var expanded by remember(place) { mutableStateOf(false) }
-                FoldingSurface(14.dp, 8.dp, true, localText("空气质量", "Air Quality"), null) {
-                    Column(Modifier.fillMaxWidth().clickable { expanded = !expanded }) {
-                        if (!cn)
-                            Text(
-                                localText("空气质量", "Air Quality"),
-                                fontSize = 12.sp,
-                                color = Color.White.copy(.65f),
-                            )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "$aqi - $level",
-                                Modifier.weight(1f),
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            if (expanded)
-                                Text(localText("收起", "Collapse"), color = Color.White.copy(.65f))
-                        }
-                        Canvas(Modifier.fillMaxWidth().height(24.dp)) {
-                            val colors =
-                                listOf(
-                                    Color(0xff59d986),
-                                    Color(0xffeddb55),
-                                    Color(0xfff79938),
-                                    Color(0xffef4751),
-                                    Color(0xffa35cd4),
-                                    Color(0xff8f2349),
-                                )
-                            drawLine(
-                                Brush.horizontalGradient(colors),
-                                Offset(0f, center.y),
-                                Offset(size.width, center.y),
-                                4.dp.toPx(),
-                                StrokeCap.Round,
-                            )
-                            val point =
-                                Offset(size.width * (aqi / 300f).coerceIn(.012f, .988f), center.y)
-                            drawCircle(Color.Black.copy(.55f), 5.dp.toPx(), point)
-                            drawCircle(Color.White, 3.5.dp.toPx(), point)
-                        }
+        air?.let { (aqi, particles) ->
+            val cn = data.chinaAir()
+            val level =
+                if (cn) chinaLevels[airLevel(aqi)]
+                else
+                    listOf(
+                        localText("优", "Excellent"),
+                        localText("良", "Good"),
+                        localText("敏感人群不健康", "Unhealthy for sensitive groups"),
+                        localText("不健康", "Unhealthy"),
+                        localText("非常不健康", "Very unhealthy"),
+                        localText("危险", "Hazardous"),
+                    )[airLevel(aqi)]
+            var expanded by remember(place) { mutableStateOf(false) }
+            FoldingSurface(14.dp, 8.dp, true, localText("空气质量", "Air Quality"), null) {
+                Column(Modifier.fillMaxWidth().clickable { expanded = !expanded }) {
+                    if (!cn)
                         Text(
-                            localText("当前空气质量指数（", "Current AQI (") +
-                                (if (cn) localText("中国", "CN") else localText("美国", "US")) +
-                                (if (usesChinese) "）为 $aqi。" else ") is $aqi."),
-                            fontSize = 13.sp,
-                            lineHeight = 17.sp,
+                            localText("空气质量", "Air Quality"),
+                            fontSize = 12.sp,
+                            color = Color.White.copy(.65f),
+                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "$aqi - $level",
+                            Modifier.weight(1f),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
                         )
                         if (expanded)
-                            Text(
-                                (if (usesChinese) "CAMS 模型估算  ·  PM2.5  $particles µg/m³"
-                                else "CAMS estimate · PM2.5  $particles µg/m³"),
-                                fontSize = 12.sp,
-                                color = Color.White.copy(.7f),
-                            )
+                            Text(localText("收起", "Collapse"), color = Color.White.copy(.65f))
                     }
-                    if (expanded) AirTrend(place, aqi, cn)
+                    Canvas(Modifier.fillMaxWidth().height(24.dp)) {
+                        val colors =
+                            listOf(
+                                Color(0xff59d986),
+                                Color(0xffeddb55),
+                                Color(0xfff79938),
+                                Color(0xffef4751),
+                                Color(0xffa35cd4),
+                                Color(0xff8f2349),
+                            )
+                        drawLine(
+                            Brush.horizontalGradient(colors),
+                            Offset(0f, center.y),
+                            Offset(size.width, center.y),
+                            4.dp.toPx(),
+                            StrokeCap.Round,
+                        )
+                        val point =
+                            Offset(size.width * (aqi / 300f).coerceIn(.012f, .988f), center.y)
+                        drawCircle(Color.Black.copy(.55f), 5.dp.toPx(), point)
+                        drawCircle(Color.White, 3.5.dp.toPx(), point)
+                    }
+                    Text(
+                        (if (air.cached || data.age() > 120)
+                            localText("缓存空气质量指数（", "Saved AQI (")
+                        else localText("当前空气质量指数（", "Current AQI (")) +
+                            (if (cn) localText("中国", "CN") else localText("美国", "US")) +
+                            (if (usesChinese) "）为 $aqi。" else ") is $aqi."),
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                    )
+                    if (expanded)
+                        Text(
+                            (if (usesChinese) "CAMS 模型估算  ·  PM2.5  $particles µg/m³"
+                            else "CAMS estimate · PM2.5  $particles µg/m³"),
+                            fontSize = 12.sp,
+                            color = Color.White.copy(.7f),
+                        )
                 }
+                if (expanded) AirTrend(place, aqi, cn)
             }
+        }
     }
     val header: @Composable (Boolean) -> Unit = { wide ->
         if (data.norway)
@@ -188,12 +171,6 @@ fun Dashboard(
                 (if (usesChinese) "MET Norway · 备用预报 · ${data.zone.id} · 高低温按可用时段估算"
                 else "MET Norway · Backup · ${data.zone.id} · Estimated highs and lows"),
                 fontSize = 12.sp,
-            )
-        if (error || data.age() > 90)
-            Text(
-                localText("缓存", "Saved") + " · " + clock(data.updated),
-                color = Color.White,
-                fontSize = 13.sp,
             )
         RainCard(place, data, active, { wet = it }, if (report?.signals.isNullOrEmpty()) null else alerts)
         if (data.chinaAir()) airCard()
@@ -210,7 +187,7 @@ fun Dashboard(
             WeatherMap(
                 place,
                 data,
-                air?.first ?: 0,
+                air?.index ?: 0,
                 wet,
                 true,
                 f,
@@ -230,7 +207,7 @@ fun Dashboard(
             WeatherMap(
                 place,
                 data,
-                air?.first ?: 0,
+                air?.index ?: 0,
                 wet,
                 false,
                 f,
@@ -421,7 +398,7 @@ fun Dashboard(
                 }
             }
         }
-        val compact = prominent && data.mapLayer(air?.first ?: 0, wet) == Layer.Wind
+        val compact = prominent && data.mapLayer(air?.index ?: 0, wet) == Layer.Wind
         if (compact) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.weight(1f)) { metricCard(entries[2]) }
@@ -472,7 +449,7 @@ fun Dashboard(
             }
         }
     }
-    ForecastFrame(place, data, f, hinge, primary, secondary, header, lower)
+    ForecastFrame(place, data, f, hinge, primary, secondary, error || data.age() > 90, header, lower)
 }
 
 @Composable
@@ -489,6 +466,7 @@ internal fun ForecastPlaceholder(
         hinge,
         rememberScrollState(),
         rememberScrollState(),
+        false,
         {
             if (error)
                 Text(
@@ -560,6 +538,7 @@ private fun ForecastFrame(
     hinge: FoldingFeature?,
     primary: ScrollState,
     secondary: ScrollState,
+    showSaved: Boolean,
     header: @Composable (Boolean) -> Unit,
     lower: @Composable (Boolean) -> Unit,
 ) {
@@ -609,6 +588,17 @@ private fun ForecastFrame(
                     lower(false)
                 }
             }
+            // The cache timestamp must not add a row to the scrolling card stack.
+            if (showSaved && data != null)
+                Text(
+                    localText("缓存", "Saved") + " · " + clock(data.updated),
+                    Modifier.padding(start = 18.dp, top = top + 5.dp).graphicsLayer {
+                        alpha = (1f - primary.value / 36.dp.toPx()).coerceIn(0f, 1f)
+                    },
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                )
         }
     }
 }

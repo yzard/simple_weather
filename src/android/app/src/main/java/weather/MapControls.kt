@@ -15,8 +15,6 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
-import kotlinx.coroutines.*
-import org.json.JSONObject
 
 internal fun Modifier.mapGlass() =
     clip(RoundedCornerShape(21.dp))
@@ -221,26 +219,11 @@ internal fun MapPlaces(layer: Layer, f: Boolean, close: () -> Unit, pick: (City)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
             cities.forEach { city ->
                 val data = remember(city) { context.cache(city) }
-                val index by
-                    produceState<Int?>(null, city, layer) {
-                        if (layer.pollution)
-                            value =
-                                withContext(Dispatchers.IO) {
-                                    runCatching {
-                                            if (data == null || data.norway || data.age() > 120)
-                                                return@runCatching null
-                                            val saved = context.store().getString("air:" + city.key, null)
-                                                ?: return@runCatching null
-                                            val a = JSONObject(saved)
-                                            when {
-                                                layer == Layer.Dust -> a.getInt("pm2_5")
-                                                data.chinaAir() -> chinaIndex(a, -1)
-                                                else -> a.getInt("us_aqi")
-                                            }
-                                        }
-                                        .getOrNull()
-                                }
-                    }
+                val index = when {
+                    !layer.pollution -> null
+                    layer == Layer.Dust -> data?.air?.particles?.toInt()
+                    else -> data?.air?.index
+                }
                 HorizontalDividerLine()
                 Row(
                     Modifier.fillMaxWidth().clickable { pick(city) }.padding(vertical = 14.dp),

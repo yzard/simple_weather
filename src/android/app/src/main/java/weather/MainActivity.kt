@@ -140,6 +140,7 @@ fun Weather(hinge: FoldingFeature?) {
             SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
                 if (key?.startsWith(LOCAL_FORECAST) == true ||
                     key?.startsWith(CITY_FORECAST) == true ||
+                    key?.startsWith("air:") == true ||
                     (key != null && cities.any { it.key == key || "bulletin:" + it.key == key })
                 )
                     reload++

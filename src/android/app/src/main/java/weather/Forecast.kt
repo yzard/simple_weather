@@ -115,7 +115,8 @@ data class Day(
     val uv: Int,
 )
 
-class Forecast(raw: String, instant: Instant?, place: City?) {
+class Forecast(raw: String, instant: Instant?, place: City?, internal val airRaw: String?) {
+    constructor(raw: String, instant: Instant?, place: City?) : this(raw, instant, place, null)
     constructor(raw: String) : this(raw, null, null)
 
     val root = JSONObject(raw)
@@ -125,6 +126,7 @@ class Forecast(raw: String, instant: Instant?, place: City?) {
     fun value(field: String) = current.getDouble(field).roundToInt()
 
     val zone = ZoneId.of(root.getString("timezone"))
+    internal val air = airReading(parseAir(airRaw), chinaAir())
     val updated = LocalDateTime.parse(current.getString("time"))
     // Keep the source timestamp intact for cache age and the "updated" label.
     val displayTime = instant?.atZone(zone)?.toLocalDateTime() ?: updated
@@ -286,7 +288,7 @@ suspend fun Context.search(query: String) =
     }
 
 private fun ForecastSnapshot.parse(place: City) =
-    runCatching { Forecast(raw, Instant.now(), place) }.getOrNull()
+    runCatching { Forecast(raw, Instant.now(), place, airRaw) }.getOrNull()
 
 fun Context.cache(place: City) = snapshot(place)?.parse(place)
 
@@ -345,8 +347,10 @@ internal fun Context.readForecast(place: City, trigger: ForecastTrigger): Foreca
                     }
             }
             val raw = root.toString()
-            val parsed = Forecast(raw, now, place)
-            saveForecast(place, raw)
+            val freshAir = if (source.norway) null else downloadAir(place)
+            val air = updatedAir(freshAir, cached?.airRaw, source.chinaAir())
+            val parsed = Forecast(raw, now, place, air)
+            saveForecast(place, raw, air)
             android.util.Log.i(
                 "WeatherRefresh",
                 "Received forecast: official=${root.has("official")}, supplement=${if(source.norway) "MET Norway" else "Open-Meteo"}",
@@ -365,22 +369,19 @@ private fun Context.downloadForecast(place: City): Forecast {
                 "&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max,sunrise,sunset,uv_index_max",
             allowCache = false,
         )
-    return Forecast(raw, null, place).also {
-        val editor = store().edit().remove("air:" + place.key)
-        try {
-            val air =
-                fetch(
-                    "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${place.lat}&longitude=${place.lon}&current=$AIR_FIELDS"
-                )
-            editor.putString(
-                "air:" + place.key,
-                JSONObject(air).getJSONObject("current").toString(),
-            )
-        } catch (failure: java.io.IOException) {
-            android.util.Log.w("WeatherRefresh", "Air unavailable: ${failure.javaClass.simpleName}")
-        } catch (failure: org.json.JSONException) {
-            android.util.Log.w("WeatherRefresh", "Invalid air response")
-        }
-        editor.apply()
-    }
+    return Forecast(raw, null, place)
 }
+
+private fun downloadAir(place: City): JSONObject? =
+    try {
+        val air = fetch(
+            "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${place.lat}&longitude=${place.lon}&current=$AIR_FIELDS"
+        )
+        JSONObject(air).getJSONObject("current")
+    } catch (failure: java.io.IOException) {
+        android.util.Log.w("WeatherRefresh", "Air unavailable: ${failure.javaClass.simpleName}")
+        null
+    } catch (failure: org.json.JSONException) {
+        android.util.Log.w("WeatherRefresh", "Invalid air response")
+        null
+    }

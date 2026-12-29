@@ -77,7 +77,7 @@ internal fun Context.resolveFixedRegion(place: City) {
     }
 }
 
-internal data class ForecastSnapshot(val point: String, val raw: String)
+internal data class ForecastSnapshot(val point: String, val raw: String, val airRaw: String?)
 
 // Coordinates describe where a forecast came from. Only a complete address can share
 // a forecast between fixes. An unresolved fix never borrows another area's weather.
@@ -87,15 +87,15 @@ internal fun City.forecastSnapshot(read: (String) -> String?): ForecastSnapshot?
         val slot = if (area == null) PENDING else LOCAL_FORECAST + area
         val point = read("origin:$slot")
         if (point != null && (area != null || point == key)) {
-            read(slot)?.let { return ForecastSnapshot(point, it) }
+            read(slot)?.let { return ForecastSnapshot(point, it, read("air:$slot") ?: read("air:$point")) }
         }
     } else {
         fixedSlot(read)?.let { slot ->
-            read(slot)?.let { return ForecastSnapshot(key, it) }
+            read(slot)?.let { return ForecastSnapshot(key, it, read("air:$slot") ?: read("air:$key")) }
         }
     }
     // Unresolved places and forecasts saved by releases before 1.12.7.
-    return read(key)?.let { ForecastSnapshot(key, it) }
+    return read(key)?.let { ForecastSnapshot(key, it, read("air:$key")) }
 }
 
 internal fun Context.snapshot(place: City): ForecastSnapshot? {
@@ -108,12 +108,13 @@ private fun SharedPreferences.Editor.putLocalForecast(
     area: String?,
     point: String,
     raw: String,
+    air: String?,
 ) {
     val slot = if (area == null) PENDING else LOCAL_FORECAST + area
-    putString(slot, raw).putString("origin:$slot", point)
+    putString(slot, raw).putString("origin:$slot", point).putString("air:$slot", air)
     if (area == null) return
     val recent = prefs.getString(RECENT, "").orEmpty().lines().filter { it.isNotEmpty() && it != slot }
-    for (expired in recent.drop(5)) remove(expired).remove("origin:$expired")
+    for (expired in recent.drop(5)) remove(expired).remove("origin:$expired").remove("air:$expired")
     putString(RECENT, (listOf(slot) + recent.take(5)).joinToString("\n"))
 }
 
@@ -133,14 +134,15 @@ internal fun SharedPreferences.Editor.putDistrict(
     ) return
     // Promote a pending or legacy observation only after geocoding its own fix.
     val pending = prefs.getString("origin:$PENDING", null) == place.key
-    val raw = prefs.getString(if (pending) PENDING else place.key, null) ?: return
+    val old = if (pending) PENDING else place.key
+    val raw = prefs.getString(old, null) ?: return
     if (!prefs.contains(LOCAL_FORECAST + district.area) || pending)
-        putLocalForecast(prefs, district.area, place.key, raw)
-    if (pending) remove(PENDING).remove("origin:$PENDING")
+        putLocalForecast(prefs, district.area, place.key, raw, prefs.getString("air:$old", null))
+    if (pending) remove(PENDING).remove("origin:$PENDING").remove("air:$PENDING")
     if (!shared) remove(place.key)
 }
 
-internal fun Context.saveForecast(place: City, raw: String) {
+internal fun Context.saveForecast(place: City, raw: String, air: String?) {
     val prefs = store()
     synchronized(prefs) {
         val pages = saved()
@@ -150,13 +152,13 @@ internal fun Context.saveForecast(place: City, raw: String) {
             val area = prefs.getString(DISTRICT_AREA, null).takeIf {
                 prefs.getString("district.key", null) == place.key
             }
-            edit.putLocalForecast(prefs, area, place.key, raw)
+            edit.putLocalForecast(prefs, area, place.key, raw, air)
         }
         val fixed = (pages + place).filter { !it.local && it.key == place.key }.distinct()
-        edit.remove(place.key)
+        edit.remove(place.key).remove("air:" + place.key)
         for (city in fixed) {
-            val slot = city.fixedSlot { prefs.getString(it, null) }
-            edit.putString(slot ?: city.key, raw)
+            val slot = city.fixedSlot { prefs.getString(it, null) } ?: city.key
+            edit.putString(slot, raw).putString("air:$slot", air)
         }
         edit.apply()
     }

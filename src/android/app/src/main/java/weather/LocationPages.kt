@@ -69,6 +69,14 @@ internal fun Context.saveLocation(
         }
     }
     synchronized(prefs) {
+        // Releases through 1.12.7 stored AQI separately under the old GPS fix.
+        if (previous != null && previous.key != next.key) {
+            val area = prefs.getString(DISTRICT_AREA, null)
+            val slot = LOCAL_FORECAST + area
+            if (area != null && prefs.getString("origin:$slot", null) == previous.key &&
+                !prefs.contains("air:$slot")
+            ) prefs.getString("air:" + previous.key, null)?.let { edit.putString("air:$slot", it) }
+        }
         if (district != null)
             edit.putDistrict(prefs, next, district, pages.any { !it.local && it.key == next.key })
         edit.apply()

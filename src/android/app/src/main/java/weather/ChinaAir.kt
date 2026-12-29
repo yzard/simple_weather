@@ -49,3 +49,27 @@ fun chinaIndex(raw: JSONObject, hour: Int): Int? {
 }
 
 fun airLevel(aqi: Int) = listOf(50, 100, 150, 200, 300).count { aqi > it }
+
+internal data class AirReading(val index: Int, val particles: Double, val cached: Boolean)
+
+internal fun airReading(raw: JSONObject?, china: Boolean): AirReading? {
+    if (raw == null) return null
+    val particles = raw.optDouble("pm2_5")
+    if (!particles.isFinite() || particles < 0) return null
+    val index = if (china) chinaIndex(raw, -1) ?: return null else raw.optInt("us_aqi", -1)
+    if (index < 0) return null
+    return AirReading(index, particles, raw.optBoolean("cached"))
+}
+
+// Keep the previous observation when the air provider fails or returns partial fields.
+internal fun updatedAir(fresh: JSONObject?, previous: String?, china: Boolean): String? {
+    if (airReading(fresh, china) != null) return fresh.toString()
+    return parseAir(previous)?.put("cached", true)?.toString()
+}
+
+internal fun parseAir(raw: String?): JSONObject? =
+    try {
+        raw?.let { JSONObject(it) }
+    } catch (_: org.json.JSONException) {
+        null
+    }
