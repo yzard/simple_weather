@@ -144,7 +144,8 @@ fun Weather(hinge: FoldingFeature?) {
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    val current = forecasts[place.key]
+    val display = remember(cities, context) { DisplayForecasts(cities, forecasts, context::cache) }
+    val current = display[place.key]
     val localPage = cities.firstOrNull { it.local }
     if (localPage != null) district(localPage)
     LaunchedEffect(pager.settledPage, cities, f) {
@@ -228,8 +229,8 @@ fun Weather(hinge: FoldingFeature?) {
     }
     Box(Modifier.fillMaxSize().background(Color(0xff225892))) {
         val skyCity =
-            cities.getOrNull(pager.settledPage)?.takeIf { forecasts[it.key] != null } ?: place
-        val settled = forecasts[skyCity.key] ?: current
+            cities.getOrNull(pager.settledPage)?.takeIf { display[it.key] != null } ?: place
+        val settled = display[skyCity.key] ?: current
         val phase =
             remember(settled?.displayTime, settled?.zone, skyCity) {
                 settled?.let { moonView(it.displayTime.atZone(it.zone), skyCity) }
@@ -255,12 +256,11 @@ fun Weather(hinge: FoldingFeature?) {
             modifier = Modifier.fillMaxSize(),
         ) { index ->
             val city = cities[index]
-            val data = forecasts[city.key]
+            val data = display[city.key]
             var error by remember { mutableStateOf(false) }
             val selectedPage = pager.settledPage == index && !list && !previewEffects
             LaunchedEffect(city, reload, resumed, selectedPage) {
                 if (!resumed || !selectedPage) return@LaunchedEffect
-                withContext(Dispatchers.IO) { context.cache(city) }?.let { forecasts[city.key] = it }
                 while (isActive) {
                     val result =
                         withContext(Dispatchers.IO) {
@@ -385,7 +385,7 @@ fun Weather(hinge: FoldingFeature?) {
         if (!list || !resumed) return@LaunchedEffect
         val missing = mutableSetOf<String>()
         loadLocations(cities, context::cache) { key, forecast ->
-            if (forecast != null) forecasts[key] = forecast
+            forecasts.showCached(key, forecast)
             if (forecast == null || forecast.age() >= 60) missing.add(key)
         }
         for (batch in cities.filter { it.key in missing }.chunked(2)) {
@@ -423,7 +423,7 @@ fun Weather(hinge: FoldingFeature?) {
             }
             Locations(
                 cities,
-                forecasts,
+                display,
                 query,
                 { query = it },
                 f,
@@ -510,9 +510,9 @@ private enum class LocationMenu { Main, About, Tests }
 internal const val PREVIEW_TAPS = 4
 
 @Composable
-fun Locations(
+internal fun Locations(
     cities: List<City>,
-    data: Map<String, Forecast>,
+    data: DisplayForecasts,
     query: String,
     edit: (String) -> Unit,
     f: Boolean,

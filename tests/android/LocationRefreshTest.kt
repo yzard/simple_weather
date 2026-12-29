@@ -51,6 +51,51 @@ class LocationRefreshTest {
     }
 
     @Test
+    fun firstFrameAndUnsettledPagesUseOnlyTheirOwnCacheUntilRefreshFinishes() {
+        val updates = mutableMapOf<String, Forecast>()
+        val missing = City("北京", 39.9, 116.4)
+        val cached = Forecast(File("../../../tests/android/shanghai.json").readText())
+        val reads = mutableListOf<String>()
+        val display = DisplayForecasts(listOf(shanghai, second, missing), updates) {
+            reads.add(it.key)
+            if (it == second) cached else null
+        }
+        assertTrue(reads.isEmpty())
+        assertSame(cached, display[second.key])
+        assertSame(cached, display[second.key])
+        assertEquals(listOf(second.key), reads)
+        assertNull(display[missing.key])
+        updates.showCached(second.key, null)
+        assertSame(cached, display[second.key])
+        updates[second.key] = forecast
+        updates.showCached(second.key, cached)
+        assertSame(forecast, display[second.key])
+        updates[missing.key] = forecast
+        assertSame(forecast, display[missing.key])
+    }
+
+    @Test
+    fun movingToNewCoordinatesDoesNotReuseAnUnrelatedLocalForecast() {
+        val previous = shanghai.copy(name = LOCAL)
+        val next = second.copy(name = LOCAL)
+        val updates = mapOf(previous.key to forecast)
+        val display = DisplayForecasts(listOf(previous, next), updates) { null }
+        assertSame(forecast, display[previous.key])
+        assertNull(display[next.key])
+    }
+
+    @Test
+    fun newerPersistedWeatherCanReplaceAnOlderVisibleObservation() {
+        val raw = org.json.JSONObject(File("../../../tests/android/shanghai.json").readText())
+        raw.getJSONObject("current").put("time", "2026-12-16T20:15")
+        val newer = Forecast(raw.toString())
+        val updates = mutableMapOf(shanghai.key to forecast)
+        updates.showCached(shanghai.key, newer)
+        updates.showCached(shanghai.key, forecast)
+        assertSame(newer, updates[shanghai.key])
+    }
+
+    @Test
     fun lateCacheReadCannotOverwriteFreshWeather() {
         val updates = mutableMapOf(shanghai.key to forecast)
         val previous = Forecast(File("../../../tests/android/shanghai.json").readText())

@@ -39,6 +39,18 @@ internal fun forecastForTrigger(
         )
 }
 
+// Bind the first frame to the same coordinates as subsequent updates. Resolve only
+// requested pages, sharing the parsed snapshot between the sky, cards and city list.
+internal class DisplayForecasts(
+    cities: List<City>,
+    private val updates: Map<String, Forecast>,
+    read: (City) -> Forecast?,
+) {
+    private val initial = cities.associate { city -> city.key to lazy { read(city) } }
+
+    operator fun get(key: String): Forecast? = updates[key] ?: initial[key]?.value
+}
+
 // Publish each result on the caller's dispatcher without waiting for slower locations.
 internal suspend fun loadLocations(
     cities: List<City>,
@@ -54,5 +66,9 @@ internal suspend fun loadLocations(
 }
 
 internal fun MutableMap<String, Forecast>.showCached(key: String, cached: Forecast?) {
-    if (cached != null && key !in this) this[key] = cached
+    if (cached == null) return
+    val visible = this[key]
+    if (visible == null || cached.updated > visible.updated ||
+        (cached.updated == visible.updated && cached.displayTime > visible.displayTime)
+    ) this[key] = cached
 }
