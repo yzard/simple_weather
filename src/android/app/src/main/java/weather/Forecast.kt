@@ -287,8 +287,13 @@ suspend fun Context.search(query: String) =
         }
     }
 
-private fun ForecastSnapshot.parse(place: City) =
-    runCatching { Forecast(raw, Instant.now(), place, airRaw) }.getOrNull()
+internal fun ForecastSnapshot.parse(place: City): Forecast? {
+    val now = Instant.now()
+    val forecast = runCatching { Forecast(raw, now, place, airRaw) }.getOrNull() ?: return null
+    if (forecast.air != null || legacyAir == null) return forecast
+    val recovered = updatedAir(null, legacyAir, forecast.chinaAir()) ?: return forecast
+    return Forecast(raw, now, place, recovered)
+}
 
 fun Context.cache(place: City) = snapshot(place)?.parse(place)
 
@@ -298,6 +303,14 @@ internal fun Context.demandForecast(place: City): ForecastResult {
     resolveFixedRegion(place)
     val snapshot = snapshot(place)
     val cached = snapshot?.parse(place) ?: return readForecast(place, ForecastTrigger.Open)
+    if (cached.air == null) {
+        val reason = when {
+            cached.airRaw == null -> "missing"
+            parseAir(cached.airRaw) == null -> "invalid JSON"
+            else -> "incomplete measurements"
+        }
+        android.util.Log.i("WeatherRefresh", "Air cache: $reason")
+    }
     val last = store().getLong("forecast.last:" + place.key, 0)
     if ((snapshot.point == place.key && cached.age() < 60) ||
         System.currentTimeMillis() - last < HOUR_MS
@@ -347,8 +360,12 @@ internal fun Context.readForecast(place: City, trigger: ForecastTrigger): Foreca
                     }
             }
             val raw = root.toString()
+            // Let a new page render weather immediately while its first AQI is in flight.
+            if (cached == null && !source.norway) saveForecast(place, raw, null)
             val freshAir = if (source.norway) null else downloadAir(place)
             val air = updatedAir(freshAir, cached?.airRaw, source.chinaAir())
+            if (freshAir != null && airReading(freshAir, source.chinaAir()) == null)
+                android.util.Log.w("WeatherRefresh", "Air response: incomplete measurements")
             val parsed = Forecast(raw, now, place, air)
             saveForecast(place, raw, air)
             android.util.Log.i(

@@ -89,82 +89,6 @@ fun Dashboard(
     val today = data.days.first()
     fun t(n: Int) = temperature(n, f)
     var mode by remember(place) { mutableStateOf(ForecastMode.Conditions) }
-    val airCard: @Composable () -> Unit = {
-        air?.let { (aqi, particles) ->
-            val cn = data.chinaAir()
-            val level =
-                if (cn) chinaLevels[airLevel(aqi)]
-                else
-                    listOf(
-                        localText("优", "Excellent"),
-                        localText("良", "Good"),
-                        localText("敏感人群不健康", "Unhealthy for sensitive groups"),
-                        localText("不健康", "Unhealthy"),
-                        localText("非常不健康", "Very unhealthy"),
-                        localText("危险", "Hazardous"),
-                    )[airLevel(aqi)]
-            var expanded by remember(place) { mutableStateOf(false) }
-            FoldingSurface(14.dp, 8.dp, true, localText("空气质量", "Air Quality"), null) {
-                Column(Modifier.fillMaxWidth().clickable { expanded = !expanded }) {
-                    if (!cn)
-                        Text(
-                            localText("空气质量", "Air Quality"),
-                            fontSize = 12.sp,
-                            color = Color.White.copy(.65f),
-                        )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "$aqi - $level",
-                            Modifier.weight(1f),
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        if (expanded)
-                            Text(localText("收起", "Collapse"), color = Color.White.copy(.65f))
-                    }
-                    Canvas(Modifier.fillMaxWidth().height(24.dp)) {
-                        val colors =
-                            listOf(
-                                Color(0xff59d986),
-                                Color(0xffeddb55),
-                                Color(0xfff79938),
-                                Color(0xffef4751),
-                                Color(0xffa35cd4),
-                                Color(0xff8f2349),
-                            )
-                        drawLine(
-                            Brush.horizontalGradient(colors),
-                            Offset(0f, center.y),
-                            Offset(size.width, center.y),
-                            4.dp.toPx(),
-                            StrokeCap.Round,
-                        )
-                        val point =
-                            Offset(size.width * (aqi / 300f).coerceIn(.012f, .988f), center.y)
-                        drawCircle(Color.Black.copy(.55f), 5.dp.toPx(), point)
-                        drawCircle(Color.White, 3.5.dp.toPx(), point)
-                    }
-                    Text(
-                        (if (air.cached || data.age() > 120)
-                            localText("缓存空气质量指数（", "Saved AQI (")
-                        else localText("当前空气质量指数（", "Current AQI (")) +
-                            (if (cn) localText("中国", "CN") else localText("美国", "US")) +
-                            (if (usesChinese) "）为 $aqi。" else ") is $aqi."),
-                        fontSize = 13.sp,
-                        lineHeight = 17.sp,
-                    )
-                    if (expanded)
-                        Text(
-                            (if (usesChinese) "CAMS 模型估算  ·  PM2.5  $particles µg/m³"
-                            else "CAMS estimate · PM2.5  $particles µg/m³"),
-                            fontSize = 12.sp,
-                            color = Color.White.copy(.7f),
-                        )
-                }
-                if (expanded) AirTrend(place, aqi, cn)
-            }
-        }
-    }
     val header: @Composable (Boolean) -> Unit = { wide ->
         if (data.norway)
             Text(
@@ -173,7 +97,7 @@ fun Dashboard(
                 fontSize = 12.sp,
             )
         RainCard(place, data, active, { wet = it }, if (report?.signals.isNullOrEmpty()) null else alerts)
-        if (data.chinaAir()) airCard()
+        if (data.chinaAir()) AirQualityCard(place, air, data.chinaAir(), data.age() > 120)
         FoldingSurface(
             0.dp,
             7.dp,
@@ -405,7 +329,7 @@ fun Dashboard(
                 Box(Modifier.weight(1f)) { WindSummary(data, true) }
             }
         } else if (prominent) rows(entries.subList(2, 4))
-        if (!data.chinaAir()) airCard()
+        if (!data.chinaAir()) AirQualityCard(place, air, data.chinaAir(), data.age() > 120)
         if (!compact) WindSummary(data, false)
         val companion: (@Composable () -> Unit)? =
             if (compact) {
@@ -453,12 +377,87 @@ fun Dashboard(
 }
 
 @Composable
+private fun AirQualityCard(place: City, air: AirReading?, cn: Boolean, stale: Boolean) {
+    val aqi = air?.index
+    var expanded by remember(place, air != null) { mutableStateOf(false) }
+    val heading = localText("空气质量", "Air Quality")
+    FoldingSurface(14.dp, 8.dp, true, heading, null) {
+        // Keep the same text rows and gauge before and after the first valid reading.
+        Column(Modifier.fillMaxWidth().clickable(enabled = air != null) { expanded = !expanded }) {
+            if (!cn)
+                Text(heading, fontSize = 12.sp, color = Color.White.copy(.65f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    airTitle(aqi, cn),
+                    Modifier.weight(1f),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                if (expanded)
+                    Text(localText("收起", "Collapse"), color = Color.White.copy(.65f))
+            }
+            Canvas(Modifier.fillMaxWidth().height(24.dp)) {
+                val colors =
+                    listOf(
+                        Color(0xff59d986),
+                        Color(0xffeddb55),
+                        Color(0xfff79938),
+                        Color(0xffef4751),
+                        Color(0xffa35cd4),
+                        Color(0xff8f2349),
+                    )
+                drawLine(
+                    Brush.horizontalGradient(colors),
+                    Offset(0f, center.y),
+                    Offset(size.width, center.y),
+                    4.dp.toPx(),
+                    StrokeCap.Round,
+                    alpha = if (aqi == null) .45f else 1f,
+                )
+                if (aqi != null) {
+                    val point =
+                        Offset(size.width * (aqi / 300f).coerceIn(.012f, .988f), center.y)
+                    drawCircle(Color.Black.copy(.55f), 5.dp.toPx(), point)
+                    drawCircle(Color.White, 3.5.dp.toPx(), point)
+                }
+            }
+            Text(
+                if (air == null)
+                    localText("暂无有效读数", "No reading available")
+                else
+                    (if (air.cached || stale)
+                        localText("缓存空气质量指数（", "Saved AQI (")
+                    else localText("当前空气质量指数（", "Current AQI (")) +
+                        (if (cn) localText("中国", "CN") else localText("美国", "US")) +
+                        (if (usesChinese) "）为 $aqi。" else ") is $aqi."),
+                fontSize = 13.sp,
+                lineHeight = 17.sp,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+            if (expanded && air != null)
+                Text(
+                    (if (usesChinese) "CAMS 模型估算  ·  PM2.5  ${air.particles} µg/m³"
+                    else "CAMS estimate · PM2.5  ${air.particles} µg/m³"),
+                    fontSize = 12.sp,
+                    color = Color.White.copy(.7f),
+                )
+        }
+        if (expanded && aqi != null) AirTrend(place, aqi, cn)
+    }
+}
+
+@Composable
 internal fun ForecastPlaceholder(
     place: City,
     f: Boolean,
     hinge: FoldingFeature?,
     error: Boolean,
 ) {
+    val prefs = androidx.compose.ui.platform.LocalContext.current.store()
+    val china = usesChinaAir(prefs.getString("zone:" + place.key, null), prefs.getString("country:" + place.key, null))
     ForecastFrame(
         place,
         null,
@@ -473,6 +472,7 @@ internal fun ForecastPlaceholder(
                     localText("天气暂不可用，将自动重试", "Weather unavailable. Retrying automatically."),
                     color = Color.White,
                 )
+            if (china) AirQualityCard(place, null, true, false)
             GlassCard {
                 Text(
                     localText("逐小时预报", "Hourly Forecast"),

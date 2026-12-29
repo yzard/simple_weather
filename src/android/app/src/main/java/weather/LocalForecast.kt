@@ -77,25 +77,35 @@ internal fun Context.resolveFixedRegion(place: City) {
     }
 }
 
-internal data class ForecastSnapshot(val point: String, val raw: String, val airRaw: String?)
+internal data class ForecastSnapshot(
+    val point: String,
+    val raw: String,
+    val airRaw: String?,
+    val legacyAir: String?,
+)
 
 // Coordinates describe where a forecast came from. Only a complete address can share
 // a forecast between fixes. An unresolved fix never borrows another area's weather.
 internal fun City.forecastSnapshot(read: (String) -> String?): ForecastSnapshot? {
+    fun regional(point: String, slot: String, weather: String): ForecastSnapshot {
+        val air = read("air:$slot")
+        val legacy = read("air:$point")
+        return ForecastSnapshot(point, weather, air ?: legacy, if (air != null) legacy else null)
+    }
     if (local) {
         val area = if (read("district.key") == key) read(DISTRICT_AREA) else null
         val slot = if (area == null) PENDING else LOCAL_FORECAST + area
         val point = read("origin:$slot")
         if (point != null && (area != null || point == key)) {
-            read(slot)?.let { return ForecastSnapshot(point, it, read("air:$slot") ?: read("air:$point")) }
+            read(slot)?.let { return regional(point, slot, it) }
         }
     } else {
         fixedSlot(read)?.let { slot ->
-            read(slot)?.let { return ForecastSnapshot(key, it, read("air:$slot") ?: read("air:$key")) }
+            read(slot)?.let { return regional(key, slot, it) }
         }
     }
     // Unresolved places and forecasts saved by releases before 1.12.7.
-    return read(key)?.let { ForecastSnapshot(key, it, read("air:$key")) }
+    return read(key)?.let { ForecastSnapshot(key, it, read("air:$key"), null) }
 }
 
 internal fun Context.snapshot(place: City): ForecastSnapshot? {

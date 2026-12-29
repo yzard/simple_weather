@@ -54,4 +54,39 @@ class AirCacheTest {
         assertNull(Forecast(weather, null, shanghai, "broken").air)
         assertNull(updatedAir(null, null, false))
     }
+
+    @Test
+    fun firstLoadUsesTheKnownZoneBeforeFallingBackToCountry() {
+        assertTrue(usesChinaAir("Asia/Shanghai", null))
+        assertTrue(usesChinaAir(null, "CN"))
+        assertFalse(usesChinaAir("Asia/Hong_Kong", "CN"))
+        assertFalse(usesChinaAir(null, null))
+    }
+
+    @Test
+    fun missingAndIncompleteShanghaiAirDoNotInventAReadingOrDiscardWeather() {
+        val slot = checkNotNull(shanghai.fixedSlot { null })
+        val saved = mutableMapOf(slot to weather)
+        for (bad in listOf(null, "broken", """{"pm2_5":42}""")) {
+            if (bad != null) saved["air:$slot"] = bad
+            val forecast = checkNotNull(shanghai.forecastSnapshot(saved::get)?.parse(shanghai))
+            assertNull(forecast.air)
+            assertNull(updatedAir(null, bad, true))
+            assertEquals("空气质量", airTitle(forecast.air?.index, true))
+        }
+        assertEquals("0 - 优", airTitle(0, true))
+        assertEquals("160 - 中度污染", airTitle(160, true))
+    }
+
+    @Test
+    fun incompleteCityRecordCannotMaskAValidLegacyReadingAtTheSamePoint() {
+        val slot = checkNotNull(shanghai.fixedSlot { null })
+        val saved = mapOf(
+            slot to weather,
+            "air:$slot" to """{"us_aqi":135,"pm2_5":54}""",
+            "air:" + shanghai.key to air.toString(),
+        )
+        val forecast = checkNotNull(shanghai.forecastSnapshot(saved::get)?.parse(shanghai))
+        assertEquals(AirReading(88, 54.0, true), forecast.air)
+    }
 }

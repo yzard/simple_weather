@@ -24,7 +24,11 @@ val chinaLevels
             localText("严重污染", "Severe pollution"),
         )
 
-fun Forecast.chinaAir() = zone.id in setOf("Asia/Shanghai", "Asia/Urumqi", "Asia/Chongqing", "PRC")
+internal fun usesChinaAir(zone: String?, country: String?): Boolean =
+    if (zone.isNullOrBlank()) country == "CN"
+    else zone in setOf("Asia/Shanghai", "Asia/Urumqi", "Asia/Chongqing", "PRC")
+
+fun Forecast.chinaAir() = usesChinaAir(zone.id, null)
 
 fun chinaIndex(raw: JSONObject, hour: Int): Int? {
     val scores = listOf(0, 50, 100, 150, 200, 300, 400, 500)
@@ -50,6 +54,20 @@ fun chinaIndex(raw: JSONObject, hour: Int): Int? {
 
 fun airLevel(aqi: Int) = listOf(50, 100, 150, 200, 300).count { aqi > it }
 
+internal fun airTitle(index: Int?, china: Boolean): String {
+    if (index == null)
+        return if (china) localText("空气质量", "Air Quality") else localText("美国空气质量指数", "US AQI")
+    val levels = if (china) chinaLevels else listOf(
+        localText("优", "Excellent"),
+        localText("良", "Good"),
+        localText("敏感人群不健康", "Unhealthy for sensitive groups"),
+        localText("不健康", "Unhealthy"),
+        localText("非常不健康", "Very unhealthy"),
+        localText("危险", "Hazardous"),
+    )
+    return "$index - ${levels[airLevel(index)]}"
+}
+
 internal data class AirReading(val index: Int, val particles: Double, val cached: Boolean)
 
 internal fun airReading(raw: JSONObject?, china: Boolean): AirReading? {
@@ -64,7 +82,9 @@ internal fun airReading(raw: JSONObject?, china: Boolean): AirReading? {
 // Keep the previous observation when the air provider fails or returns partial fields.
 internal fun updatedAir(fresh: JSONObject?, previous: String?, china: Boolean): String? {
     if (airReading(fresh, china) != null) return fresh.toString()
-    return parseAir(previous)?.put("cached", true)?.toString()
+    val saved = parseAir(previous) ?: return null
+    if (airReading(saved, china) == null) return null
+    return saved.put("cached", true).toString()
 }
 
 internal fun parseAir(raw: String?): JSONObject? =
